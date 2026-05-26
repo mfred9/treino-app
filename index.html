@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treino App v1.0 - Dashboard Inteligente</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { 
+  background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+  color: #e2e8f0; 
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+  min-height: 100vh;
+}
+
+/* HEADER */
+header {
+  background: rgba(15, 23, 42, 0.95);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 1.25rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  backdrop-filter: blur(10px);
+}
+
+.header-left { 
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.header-title { 
+  font-size: 22px; 
+  font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.last-sync { 
+  font-size: 12px; 
+  color: #94a3b8;
+}
+
+.sync-time {
+  color: #3b82f6;
+  font-weight: 500;
+}
+
+.header-right { 
+  display: flex; 
+  align-items: center; 
+  gap: 1.25rem; 
+}
+
+.btn-sync {
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  color: #3b82f6;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-sync:hover {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: #3b82f6;
+}
+
+.btn-sync:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.user-profile { 
+  display: flex; 
+  align-items: center; 
+  gap: 10px; 
+}
+
+.avatar { 
+  width: 42px; 
+  height: 42px; 
+  border-radius: 50%; 
+  background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  display: flex; 
+  align-items: center; 
+  justify-content: center; 
+  font-size: 14px; 
+  font-weight: 600;
+  color: white;
+  border: 2px solid rgba(59, 130, 246, 0.3);
+}
+
+/* LOADING */
+.loading {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.95);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(10px);
+}
+
+.loading-content {
+  text-align: center;
+}
+
+.spinner {
+  border: 4px solid rgba(59, 130, 246, 0.3);
+  border-top: 4px solid #3b82f6;
+  border-radius: 50%;
+  width: 50px;
+  height: 50px;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 20px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* MAIN */
+main { 
+  padding: 2.5rem 2rem; 
+  max-width: 1400px; 
+  margin: 0 auto; 
+}
+
+.section-title { 
+  font-size: 18px; 
+  font-weight: 600; 
+  margin: 2.5rem 0 1.25rem 0; 
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.section-title::before {
+  content: '';
+  width: 4px;
+  height: 24px;
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  border-radius: 2px;
+}
+
+/* STATS */
+.stats-grid { 
+  display: grid; 
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); 
+  gap: 1rem; 
+  margin-bottom: 2.5rem; 
+}
+
+.stat-card { 
+  background: rgba(15, 23, 42, 0.8);
+  padding: 1.25rem; 
+  border-radius: 12px;
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  backdrop-filter: blur(10px);
+  transition: all 0.3s;
+}
+
+.stat-card:hover {
+  border-color: rgba(59, 130, 246, 0.5);
+  transform: translateY(-2px);
+}
+
+.stat-label { 
+  font-size: 11px; 
+  color: #94a3b8; 
+  margin-bottom: 10px; 
+  text-transform: uppercase; 
+  letter-spacing: 0.8px;
+  font-weight: 600;
+}
+
+.stat-value { 
+  font-size: 26px; 
+  font-weight: 700;
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.stat-sub { 
+  font-size: 11px; 
+  color: #64748b; 
+  margin-top: 6px;
+}
+
+/* RECOMMENDATIONS */
+.recommendations-grid { 
+  display: grid; 
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); 
+  gap: 1.25rem; 
+  margin-bottom: 2.5rem; 
+}
+
+.card { 
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 12px; 
+  padding: 1.5rem;
+  backdrop-filter: blur(10px);
+  transition: all 0.3s;
+}
+
+.card:hover {
+  border-color: rgba(59, 130, 246, 0.5);
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.2);
+}
+
+.card-title { 
+  font-size: 17px; 
+  font-weight: 600; 
+  margin-bottom: 14px;
+}
+
+.card-description { 
+  font-size: 13px; 
+  color: #cbd5e1; 
+  line-height: 1.7; 
+  margin-bottom: 14px;
+  background: rgba(59, 130, 246, 0.05);
+  padding: 12px;
+  border-radius: 8px;
+  border-left: 3px solid rgba(59, 130, 246, 0.5);
+}
+
+.card-meta { 
+  display: grid; 
+  grid-template-columns: 1fr 1fr; 
+  gap: 10px; 
+  font-size: 12px; 
+  margin-bottom: 14px; 
+  padding: 12px 0; 
+  border-top: 1px solid rgba(59, 130, 246, 0.2);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.2);
+}
+
+.meta-item { 
+  display: flex; 
+  justify-content: space-between;
+}
+
+.meta-label { 
+  color: #94a3b8;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.meta-value { 
+  font-weight: 600;
+  color: #3b82f6;
+}
+
+.btn-accept { 
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  border: none;
+  color: white;
+  border-radius: 8px; 
+  padding: 12px; 
+  font-size: 14px; 
+  font-weight: 600;
+  cursor: pointer; 
+  width: 100%;
+  text-transform: uppercase;
+  transition: all 0.2s;
+}
+
+.btn-accept:hover {
+  transform: scale(1.02);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+}
+
+.btn-accept:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* TABLE */
+.table-container {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+
+.history-table { 
+  width: 100%; 
+  border-collapse: collapse; 
+  font-size: 13px; 
+}
+
+.history-table th { 
+  background: rgba(59, 130, 246, 0.1);
+  padding: 14px; 
+  text-align: left; 
+  font-weight: 600;
+  border-bottom: 2px solid rgba(59, 130, 246, 0.3);
+  color: #94a3b8;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.history-table td { 
+  padding: 14px; 
+  border-bottom: 1px solid rgba(59, 130, 246, 0.1);
+}
+
+.badge { 
+  background: rgba(16, 185, 129, 0.2);
+  color: #10b981; 
+  padding: 4px 12px; 
+  border-radius: 6px; 
+  font-size: 11px; 
+  font-weight: 600;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem;
+  color: #64748b;
+}
+
+footer {
+  text-align: center;
+  padding: 2rem;
+  border-top: 1px solid rgba(59, 130, 246, 0.2);
+  color: #64748b;
+  font-size: 13px;
+}
+
+.alert {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+  padding: 1rem;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+}
+</style>
+</head>
+<body>
+
+<div id="loading" class="loading" style="display: none;">
+  <div class="loading-content">
+    <div class="spinner"></div>
+    <div style="font-size: 16px; color: #3b82f6; font-weight: 600;">A carregar...</div>
+    <div id="loading-text" style="font-size: 13px; color: #94a3b8; margin-top: 8px;"></div>
+  </div>
+</div>
+
+<header>
+  <div class="header-left">
+    <div class="header-title">🚴 Treino App v1.0</div>
+    <div class="last-sync">
+      Última análise: <span id="last-sync-time" class="sync-time">Nunca</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <button id="btn-analyze" class="btn-sync">🧠 Analisar e Sugerir Treinos</button>
+    <div class="user-profile">
+      <div class="avatar">FM</div>
+      <div style="font-size: 14px; font-weight: 500;">Frederico</div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<div id="alert-container"></div>
+
+<div class="stats-grid" id="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">FTP</div>
+    <div class="stat-value" id="stat-ftp">---</div>
+  </div>
+  
+  <div class="stat-card">
+    <div class="stat-label">CTL (Fitness)</div>
+    <div class="stat-value" id="stat-ctl">---</div>
+    <div class="stat-sub">30 dias</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">ATL (Fadiga)</div>
+    <div class="stat-value" id="stat-atl">---</div>
+    <div class="stat-sub">7 dias</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">TSB (Forma)</div>
+    <div class="stat-value" id="stat-tsb">---</div>
+    <div class="stat-sub" id="stat-tsb-sub">---</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">Treinos Semana</div>
+    <div class="stat-value" id="stat-workouts">---</div>
+    <div class="stat-sub" id="stat-tss">---</div>
+  </div>
+</div>
+
+<h2 class="section-title">Recomendações de Hoje</h2>
+<div class="recommendations-grid" id="recommendations-grid">
+  <div class="empty-state">
+    <p style="font-size: 48px; margin-bottom: 1rem;">🤖</p>
+    <p>Clica em "Analisar e Sugerir Treinos" para receber recomendações personalizadas</p>
+  </div>
+</div>
+
+<h2 class="section-title">Últimos Treinos</h2>
+<div class="table-container">
+  <table class="history-table">
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Tipo</th>
+        <th>Duração</th>
+        <th>Pot. Norm</th>
+        <th>TSS</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody id="history-tbody">
+      <tr>
+        <td colspan="6" class="empty-state">A carregar histórico...</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</main>
+
+<footer>
+  <p>🚴 Treino App v1.0 - Dashboard Inteligente</p>
+  <p style="margin-top:8px;font-size:12px;">Frederico Martins • XCO MTB Racing</p>
+</footer>
+
+<script src="app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workout_file>
+  <author>Treino App</author>
+  <name>Threshold 4x8 - Exemplo</name>
+  <description>
+Treino de Threshold (Limiar Funcional)
+
+Aquecimento: 10min @ Z2
+Principal: 4x (8min @ 100% FTP + 3min @ Z2)
+Retorno: 5min @ Z1
+
+TSS estimado: ~96
+Duração total: 70min
+  </description>
+  <sportType>bike</sportType>
+  <tags>
+    <tag name="threshold"/>
+    <tag name="intervals"/>
+  </tags>
+  <workout>
+    <!-- Aquecimento: 10min @ 65% FTP -->
+    <SteadyState Duration="600" Power="0.65" PowerHigh="0.65"/>
+    
+    <!-- Intervalo 1: 8min @ 100% FTP -->
+    <SteadyState Duration="480" Power="1.00" PowerHigh="1.00"/>
+    
+    <!-- Descanso 1: 3min @ 65% FTP -->
+    <SteadyState Duration="180" Power="0.65" PowerHigh="0.65"/>
+    
+    <!-- Intervalo 2: 8min @ 100% FTP -->
+    <SteadyState Duration="480" Power="1.00" PowerHigh="1.00"/>
+    
+    <!-- Descanso 2: 3min @ 65% FTP -->
+    <SteadyState Duration="180" Power="0.65" PowerHigh="0.65"/>
+    
+    <!-- Intervalo 3: 8min @ 100% FTP -->
+    <SteadyState Duration="480" Power="1.00" PowerHigh="1.00"/>
+    
+    <!-- Descanso 3: 3min @ 65% FTP -->
+    <SteadyState Duration="180" Power="0.65" PowerHigh="0.65"/>
+    
+    <!-- Intervalo 4: 8min @ 100% FTP -->
+    <SteadyState Duration="480" Power="1.00" PowerHigh="1.00"/>
+    
+    <!-- Retorno calma: 5min @ 46% FTP -->
+    <SteadyState Duration="300" Power="0.46" PowerHigh="0.46"/>
+  </workout>
+</workout_file>

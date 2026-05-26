@@ -1,0 +1,14 @@
+{
+  "name": "treino-app",
+  "version": "1.0.0",
+  "description": "Dashboard inteligente de treino de ciclismo",
+  "main": "index.html",
+  "scripts": {
+    "test": "echo \"No tests\" && exit 0"
+  },
+  "dependencies": {
+    "node-fetch": "^2.6.7"
+  },
+  "author": "Frederico Martins",
+  "license": "MIT"
+}
