@@ -1,7 +1,6 @@
-// Vercel Function — equivalente a netlify/functions/intervals-data.js
+// Vercel Function (CommonJS) — equivalente a netlify/functions/intervals-data.js
 
-export default async function handler(req, res) {
-  // CORS
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -10,7 +9,9 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const { athleteId } = req.body;
+    // Vercel: body já vem parsed se Content-Type é application/json
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const { athleteId } = body;
     const apiKey = process.env.INTERVALS_API_KEY;
 
     if (!apiKey) throw new Error('API Key do Intervals.icu não configurada');
@@ -22,11 +23,8 @@ export default async function handler(req, res) {
       `https://intervals.icu/api/v1/athlete/${athleteId}`,
       { headers: { 'Authorization': authHeader } }
     );
-
     if (!athleteRes.ok) throw new Error(`Erro ao buscar atleta: ${athleteRes.status}`);
     const athlete = await athleteRes.json();
-
-    console.log('Athlete keys:', Object.keys(athlete));
 
     // FTP: tentar vários campos
     let ftp = athlete.ftp || athlete.cycling_ftp || null;
@@ -81,4 +79,4 @@ export default async function handler(req, res) {
     console.error('intervals-data error:', err.message);
     return res.status(500).json({ error: err.message });
   }
-}
+};

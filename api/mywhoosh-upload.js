@@ -1,7 +1,7 @@
-// Vercel Function — equivalente a netlify/functions/mywhoosh-upload.js
-import crypto from 'crypto';
+// Vercel Function (CommonJS) — equivalente a netlify/functions/mywhoosh-upload.js
+const crypto = require('crypto');
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -10,24 +10,21 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const body = req.body;
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
 
     // Token de segurança
     const secret = process.env.UPLOAD_SECRET;
-    if (!secret || body.secret !== secret) {
+    if (!secret || body.secret !== secret)
       return res.status(401).json({ error: 'Não autorizado.' });
-    }
 
     const { workout, ftp } = body;
-    if (!workout || !workout.rawIntervals) {
+    if (!workout || !workout.rawIntervals)
       return res.status(400).json({ error: 'Dados do treino inválidos.' });
-    }
 
     const email    = process.env.MYWHOOSH_EMAIL;
     const password = process.env.MYWHOOSH_PASSWORD;
-    if (!email || !password) {
+    if (!email || !password)
       return res.status(500).json({ error: 'Credenciais MyWhoosh não configuradas.' });
-    }
 
     // 1. Login
     const deviceId = 'web-' + crypto.randomUUID();
@@ -40,7 +37,6 @@ export default async function handler(req, res) {
         DeviceId: deviceId, CorrelationId: crypto.randomUUID()
       })
     });
-
     if (!loginRes.ok) throw new Error(`Login falhou: HTTP ${loginRes.status}`);
     const loginData = await loginRes.json();
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message || 'Credenciais inválidas'}`);
@@ -51,7 +47,6 @@ export default async function handler(req, res) {
     // 2. Converter rawIntervals → WorkoutStepsArray
     const steps = [];
     let stepId = 1, totalTime = 0;
-
     for (const interval of workout.rawIntervals) {
       const durationSec = Math.round(interval.duracao * 60);
       const power       = parseFloat((interval.ftp / 100).toFixed(2));
@@ -94,20 +89,18 @@ export default async function handler(req, res) {
       })
     });
 
-    if (uploadRes.status === 200 || uploadRes.status === 201) {
+    if (uploadRes.status === 200 || uploadRes.status === 201)
       return res.status(200).json({ success: true, message: `✅ "${workoutName}" enviado para MyWhoosh com sucesso!` });
-    }
 
     let errorDetail = `HTTP ${uploadRes.status}`;
     try {
       const errData = await uploadRes.json();
       errorDetail = errData.Message || errData.message || JSON.stringify(errData);
     } catch(e) {}
-
     throw new Error(`Upload falhou: ${errorDetail}`);
 
   } catch (err) {
     console.error('mywhoosh-upload error:', err.message);
     return res.status(500).json({ error: err.message });
   }
-}
+};

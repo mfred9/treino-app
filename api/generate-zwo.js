@@ -1,6 +1,6 @@
-// Vercel Function — equivalente a netlify/functions/generate-zwo.js
+// Vercel Function (CommonJS) — equivalente a netlify/functions/generate-zwo.js
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -9,14 +9,15 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const { workout, ftp } = req.body;
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const { workout, ftp } = body;
     const zwoContent = generateZWO(workout, ftp);
     return res.status(200).json({ zwoContent });
   } catch (err) {
     console.error('generate-zwo error:', err.message);
     return res.status(500).json({ error: err.message });
   }
-}
+};
 
 function generateZWO(workout, ftp) {
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;

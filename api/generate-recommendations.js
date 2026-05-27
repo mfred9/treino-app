@@ -397,7 +397,8 @@ async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, api
 }
 
 // ─── Handler principal ────────────────────────────────────────────────────────
-export default async function handler(req, res) {
+// Vercel Function (CommonJS)
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -405,8 +406,13 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  const parsedBody = req.body;
-  if (!parsedBody) return res.status(400).json({ error: 'Body inválido' });
+  let parsedBody;
+  try {
+    parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    if (!parsedBody) throw new Error('Body vazio');
+  } catch(e) {
+    return res.status(400).json({ error: 'Body inválido' });
+  }
 
   const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
   const apiKey = process.env.GOOGLE_API_KEY;
@@ -465,4 +471,4 @@ export default async function handler(req, res) {
     },
     debug: { total: recommendations.length, ftp, duration }
   });
-}
+};
