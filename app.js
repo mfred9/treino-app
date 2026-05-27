@@ -1,6 +1,7 @@
 const CONFIG = {
   athleteId: 'i155206',
-  autoAnalyzeHour: 9
+  autoAnalyzeHour: 9,
+  uploadSecret: 'treino2026'  // deve coincidir com UPLOAD_SECRET no Netlify
 };
 
 let appState = {
@@ -308,11 +309,59 @@ function updateRecommendationsUI() {
       <button class="btn-accept" onclick="downloadZWO(${rec.id})">
         📥 Exportar para MyWhoosh (.zwo)
       </button>
+      <button class="btn-mywhoosh" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">
+        📤 Enviar directo para MyWhoosh
+      </button>
+      <div class="upload-status" id="upload-status-${rec.id}"></div>
     </div>
   `).join('');
 }
 
 // ── Download ZWO ──────────────────────────────────────────
+
+// ── Upload directo para MyWhoosh ──────────────────────────────────────────────
+async function uploadToMyWhoosh(workoutId) {
+  const workout = (appState.recommendations || []).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
+
+  const btn    = document.getElementById('btn-upload-' + workoutId);
+  const status = document.getElementById('upload-status-' + workoutId);
+
+  btn.disabled     = true;
+  btn.textContent  = '⏳ A enviar...';
+  status.className = 'upload-status';
+  status.textContent = '';
+
+  try {
+    const res = await fetch('/.netlify/functions/mywhoosh-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: CONFIG.uploadSecret,
+        workout,
+        ftp: getActiveFtp() || 200
+      })
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || data.error) {
+      throw new Error(data.error || 'Erro desconhecido');
+    }
+
+    btn.textContent  = '✅ Enviado!';
+    status.className = 'upload-status success';
+    status.textContent = data.message || 'Treino enviado com sucesso!';
+
+  } catch (err) {
+    console.error('uploadToMyWhoosh:', err);
+    btn.disabled     = false;
+    btn.textContent  = '📤 Enviar directo para MyWhoosh';
+    status.className = 'upload-status error';
+    status.textContent = '❌ ' + err.message;
+  }
+}
+
 async function downloadZWO(workoutId) {
   const workout = (appState.recommendations || []).find(r => r.id === workoutId);
   if (!workout) { showAlert('Treino não encontrado'); return; }
