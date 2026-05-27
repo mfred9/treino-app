@@ -248,8 +248,8 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 }`;
 }
 
-// ─── Chamada Gemini com timeout de 25s ───────────────────────────────────────
-async function callGemini(prompt, apiKey) {
+// ─── Chamada Gemini com timeout 25s + retry automático ───────────────────────
+async function callGemini(prompt, apiKey, tentativa = 0) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000); // 25s timeout
 
@@ -270,11 +270,23 @@ async function callGemini(prompt, apiKey) {
         })
       }
     );
+
+    // Retry em 429 (rate limit) ou 503 (serviço indisponível)
+    if ((res.status === 429 || res.status === 503) && tentativa < 2) {
+      clearTimeout(timer);
+      const espera = res.status === 429 ? 3000 : 2000;
+      console.log(`Gemini ${res.status}, retry ${tentativa + 1}/2 após ${espera/1000}s...`);
+      await new Promise(r => setTimeout(r, espera));
+      return callGemini(prompt, apiKey, tentativa + 1);
+    }
+
     if (!res.ok) throw new Error(`Gemini ${res.status}`);
+
     const data  = await res.json();
     const raw   = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
     return JSON.parse(clean);
+
   } finally {
     clearTimeout(timer);
   }
@@ -283,16 +295,32 @@ async function callGemini(prompt, apiKey) {
 // ─── Fallback por tipo ────────────────────────────────────────────────────────
 function getFallbackTreino(tipo, duration) {
   function makeBlocos(zona, warmup, numBlocos, descanso) {
-    const workTime      = duration - warmup - 5;
-    const totalDescanso = descanso * (numBlocos - 1);
+    const workTime      = duration - warmup - 5; // 5 = cooldown fixo
+    const totalDescanso = descanso * (numBlocos - 1); // descanso só ENTRE blocos
     const totalWork     = workTime - totalDescanso;
-    const blockSize     = Math.min(Math.floor(totalWork / numBlocos), 20);
-    const remainder     = totalWork - blockSize * numBlocos;
-    return Array.from({ length: numBlocos }, (_, i) => ({
+    // Garantir blocos de no máximo 20min
+    let numFinal = numBlocos;
+    let blockSize = Math.floor(totalWork / numFinal);
+    // Se blockSize > 20, aumentar número de blocos
+    while (blockSize > 20 && numFinal < 20) {
+      numFinal++;
+      blockSize = Math.floor(totalWork / numFinal);
+    }
+    blockSize = Math.min(blockSize, 20);
+    const remainder = totalWork - blockSize * numFinal;
+    // Verificação final: soma deve fechar exatamente
+    const blocos = Array.from({ length: numFinal }, (_, i) => ({
       duracao: i === 0 ? blockSize + remainder : blockSize,
       zona,
-      descanso: i < numBlocos - 1 ? descanso : 0
+      descanso: i < numFinal - 1 ? descanso : 0
     }));
+    // Double-check
+    const soma = warmup + blocos.reduce((s,b) => s + b.duracao + b.descanso, 0) + 5;
+    if (soma !== duration) {
+      // Ajuste fino no primeiro bloco
+      blocos[0].duracao += (duration - soma);
+    }
+    return blocos;
   }
 
   if (tipo === 'Over-Under') {
@@ -405,10 +433,17 @@ exports.handler = async (event) => {
 
   const todosOsTipos = grupos.flat();
 
-  // 4 chamadas em PARALELO — 3 grupos de treinos + 1 análise
-  const [g1, g2, g3, analise] = await Promise.all([
+  // Fase 1: Grupo 1 + Grupo 2 em paralelo
+  const [g1, g2] = await Promise.all([
     processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, apiKey),
-    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, apiKey),
+    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, apiKey)
+  ]);
+
+  // Delay de 2s antes da fase 2 (evitar rate limit 429)
+  await new Promise(r => setTimeout(r, 2000));
+
+  // Fase 2: Grupo 3 + Análise em paralelo
+  const [g3, analise] = await Promise.all([
     processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, apiKey),
     processAnalise(athleteData, recentWorkouts || [], todosOsTipos, apiKey)
   ]);
