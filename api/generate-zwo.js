@@ -1,4 +1,4 @@
-// Vercel Function (CommonJS) — equivalente a netlify/functions/generate-zwo.js
+const { parseBody } = require('./_utils');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -9,40 +9,32 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { workout, ftp } = body;
-    const zwoContent = generateZWO(workout, ftp);
-    return res.status(200).json({ zwoContent });
+    const { workout, ftp } = await parseBody(req);
+    return res.status(200).json({ zwoContent: generateZWO(workout, ftp) });
   } catch (err) {
-    console.error('generate-zwo error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 };
 
 function generateZWO(workout, ftp) {
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-  xml += `<workout_file>\n`;
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<workout_file>\n`;
   xml += `  <author>AI Cycling Coach</author>\n`;
   xml += `  <name>${workout.title}</name>\n`;
-  xml += `  <description>${workout.description.replace(/<br>/g, '\n').replace(/<[^>]*>/g, '').replace(/&/g, 'e')}</description>\n`;
+  xml += `  <description>${workout.description.replace(/<br>/g,'\n').replace(/<[^>]*>/g,'').replace(/&/g,'e')}</description>\n`;
   xml += `  <sportType>bike</sportType>\n`;
   xml += `  <tags><tag name="${workout.type}"/></tags>\n`;
   xml += `  <workout>\n`;
 
   if (workout.rawIntervals && Array.isArray(workout.rawIntervals)) {
-    for (const interval of workout.rawIntervals) {
-      const power   = (interval.ftp / 100).toFixed(2);
-      const seconds = Math.round(interval.duracao * 60);
-      switch(interval.tipo) {
-        case 'warmup':
-          xml += `    <Warmup Duration="${seconds}" PowerLow="0.45" PowerHigh="${power}"/>\n`;
-          break;
-        case 'cooldown':
-          xml += `    <Cooldown Duration="${seconds}" PowerLow="${power}" PowerHigh="0.45"/>\n`;
-          break;
-        default:
-          xml += `    <SteadyState Duration="${seconds}" Power="${power}"/>\n`;
-      }
+    for (const i of workout.rawIntervals) {
+      const p = (i.ftp / 100).toFixed(2);
+      const s = Math.round(i.duracao * 60);
+      if (i.tipo === 'warmup')
+        xml += `    <Warmup Duration="${s}" PowerLow="0.45" PowerHigh="${p}"/>\n`;
+      else if (i.tipo === 'cooldown')
+        xml += `    <Cooldown Duration="${s}" PowerLow="${p}" PowerHigh="0.45"/>\n`;
+      else
+        xml += `    <SteadyState Duration="${s}" Power="${p}"/>\n`;
     }
   }
 

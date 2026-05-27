@@ -1,4 +1,4 @@
-// Vercel Function (CommonJS) — equivalente a netlify/functions/intervals-data.js
+const { parseBody } = require('./_utils');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -9,10 +9,9 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    // Vercel: body já vem parsed se Content-Type é application/json
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const body      = await parseBody(req);
     const { athleteId } = body;
-    const apiKey = process.env.INTERVALS_API_KEY;
+    const apiKey    = process.env.INTERVALS_API_KEY;
 
     if (!apiKey) throw new Error('API Key do Intervals.icu não configurada');
 
@@ -26,21 +25,20 @@ module.exports = async function handler(req, res) {
     if (!athleteRes.ok) throw new Error(`Erro ao buscar atleta: ${athleteRes.status}`);
     const athlete = await athleteRes.json();
 
-    // FTP: tentar vários campos
     let ftp = athlete.ftp || athlete.cycling_ftp || null;
     if (!ftp && athlete.sportSettings) {
-      const rideSettings = athlete.sportSettings.find(s => s.type === 'Ride');
-      if (rideSettings) ftp = rideSettings.ftp;
+      const ride = athlete.sportSettings.find(s => s.type === 'Ride');
+      if (ride) ftp = ride.ftp;
     }
 
     let ctl = athlete.ctl || athlete.fitness || 0;
     let atl = athlete.atl || athlete.fatigue || 0;
 
-    // 2. Wellness para CTL/ATL mais fiável
-    const today = new Date().toISOString().split('T')[0];
+    // 2. Wellness
+    const today     = new Date().toISOString().split('T')[0];
     const thirtyAgo = new Date();
     thirtyAgo.setDate(thirtyAgo.getDate() - 30);
-    const oldest = thirtyAgo.toISOString().split('T')[0];
+    const oldest    = thirtyAgo.toISOString().split('T')[0];
 
     try {
       const wellnessRes = await fetch(
@@ -49,12 +47,12 @@ module.exports = async function handler(req, res) {
       );
       if (wellnessRes.ok) {
         const wellness = await wellnessRes.json();
-        const recent = [...wellness].reverse().find(w => w.ctl != null);
+        const recent   = [...wellness].reverse().find(w => w.ctl != null);
         if (recent) { ctl = recent.ctl || ctl; atl = recent.atl || atl; }
       }
-    } catch(e) { console.log('Wellness não disponível'); }
+    } catch(e) {}
 
-    // 3. Actividades recentes
+    // 3. Actividades
     const workoutsRes = await fetch(
       `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}`,
       { headers: { 'Authorization': authHeader } }
@@ -64,7 +62,6 @@ module.exports = async function handler(req, res) {
 
     const cyclingWorkouts = workouts.filter(w => w.type === 'Ride' || w.type === 'VirtualRide');
 
-    // Estimar FTP dos treinos se necessário
     if (!ftp && cyclingWorkouts.length > 0) {
       const maxNP = Math.max(...cyclingWorkouts.map(w => w.icu_weighted_avg_watts || 0));
       if (maxNP > 0) ftp = Math.round(maxNP * 0.95);

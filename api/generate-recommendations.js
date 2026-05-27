@@ -1,3 +1,5 @@
+const { parseBody } = require('./_utils');
+
 // ─── Zonas ────────────────────────────────────────────────────────────────────
 const ZONES = {
   z1_recovery:  { min: 50,  max: 60  },
@@ -397,7 +399,6 @@ async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, api
 }
 
 // ─── Handler principal ────────────────────────────────────────────────────────
-// Vercel Function (CommonJS)
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -408,10 +409,10 @@ module.exports = async function handler(req, res) {
 
   let parsedBody;
   try {
-    parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    parsedBody = await parseBody(req);
     if (!parsedBody) throw new Error('Body vazio');
   } catch(e) {
-    return res.status(400).json({ error: 'Body inválido' });
+    return res.status(400).json({ error: 'Body inválido: ' + e.message });
   }
 
   const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
@@ -422,7 +423,7 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: 'FTP inválido. Introduz o teu FTP no campo acima.' });
 
   if (!apiKey)
-    return res.status(500).json({ error: 'Google API Key não configurada no Vercel.' });
+    return res.status(500).json({ error: 'Google API Key não configurada.' });
 
   const grupos = [
     ['Recovery', 'Endurance', 'Tempo'],
