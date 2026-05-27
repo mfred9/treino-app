@@ -1,33 +1,31 @@
-// Configuração
 const CONFIG = {
   athleteId: 'i155206',
   autoAnalyzeHour: 9
 };
 
-// Estado da aplicação
 let appState = {
   lastAnalysis: null,
   athleteData: null,
   workouts: [],
-  recommendations: []
+  recommendations: [],
+  manualFtp: null,        // FTP introduzido manualmente
+  selectedDuration: 60    // duração selecionada
 };
 
+// ── Estado ────────────────────────────────────────────────
 function loadState() {
-  const saved = localStorage.getItem('treinoAppState');
-  if (saved) {
-    try {
-      appState = JSON.parse(saved);
-    } catch(e) {
-      console.log('Estado inválido, a reiniciar...');
-    }
-  }
+  try {
+    const saved = localStorage.getItem('treinoAppState');
+    if (saved) appState = { ...appState, ...JSON.parse(saved) };
+  } catch(e) { console.log('Estado inválido, a reiniciar'); }
 }
 
 function saveState() {
   localStorage.setItem('treinoAppState', JSON.stringify(appState));
 }
 
-function showLoading(text = 'A carregar...') {
+// ── UI helpers ────────────────────────────────────────────
+function showLoading(text = '') {
   document.getElementById('loading').style.display = 'flex';
   document.getElementById('loading-text').textContent = text;
 }
@@ -36,112 +34,139 @@ function hideLoading() {
   document.getElementById('loading').style.display = 'none';
 }
 
-function showAlert(message, type = 'error') {
-  const container = document.getElementById('alert-container');
-  const alert = document.createElement('div');
-  alert.className = 'alert';
-  if (type === 'success') {
-    alert.style.background = 'rgba(16, 185, 129, 0.1)';
-    alert.style.borderColor = 'rgba(16, 185, 129, 0.3)';
-    alert.style.color = '#6ee7b7';
+function showAlert(msg, type = 'error') {
+  const c = document.getElementById('alert-container');
+  const a = document.createElement('div');
+  a.className = 'alert' + (type === 'success' ? ' success' : '');
+  a.textContent = msg;
+  c.innerHTML = '';
+  c.appendChild(a);
+  setTimeout(() => a.remove(), 6000);
+}
+
+function formatDate(str) {
+  return new Date(str).toLocaleDateString('pt-PT');
+}
+
+function formatDuration(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h}h${m}min` : `${m}min`;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  const date = d.toLocaleDateString('pt-PT');
+  const time = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+  return `${date} às ${time}`;
+}
+
+// ── FTP: lógica manual vs Intervals ──────────────────────
+function getActiveFtp() {
+  // Manual tem prioridade
+  const inputVal = parseInt(document.getElementById('ftp-input').value);
+  if (inputVal >= 100 && inputVal <= 500) return inputVal;
+  // Fallback: FTP do Intervals.icu
+  return appState.athleteData?.ftp || null;
+}
+
+function syncFtpToInput() {
+  const input = document.getElementById('ftp-input');
+  const status = document.getElementById('ftp-status');
+
+  if (appState.manualFtp) {
+    input.value = appState.manualFtp;
+    status.textContent = '✏️ introduzido manualmente';
+    status.className = 'ftp-status manual';
+  } else if (appState.athleteData?.ftp) {
+    input.value = appState.athleteData.ftp;
+    status.textContent = '✅ sincronizado do Intervals.icu';
+    status.className = 'ftp-status synced';
+  } else {
+    input.value = '';
+    status.textContent = 'não encontrado';
+    status.className = 'ftp-status';
   }
-  alert.textContent = message;
-  container.innerHTML = '';
-  container.appendChild(alert);
-  setTimeout(() => alert.remove(), 6000);
+
+  // Atualizar card de estatísticas
+  const ftp = getActiveFtp();
+  document.getElementById('stat-ftp').textContent = ftp ? `${ftp}W` : '---W';
 }
 
-function formatDate(dateStr) {
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('pt-PT');
-}
-
-function formatDuration(seconds) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}h${minutes}min`;
-  return `${minutes}min`;
-}
-
-// Buscar dados do Intervals.icu
+// ── Buscar Intervals.icu ──────────────────────────────────
 async function fetchIntervalsData() {
   try {
     showLoading('A buscar dados do Intervals.icu...');
 
-    const response = await fetch('/.netlify/functions/intervals-data', {
+    const res = await fetch('/.netlify/functions/intervals-data', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ athleteId: CONFIG.athleteId })
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Erro ao buscar dados do Intervals.icu');
-    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro Intervals.icu');
 
     appState.athleteData = data.athlete;
     appState.workouts = data.workouts || [];
 
+    // Só atualiza FTP do Intervals se não houver FTP manual
+    if (!appState.manualFtp) {
+      syncFtpToInput();
+    }
+
     saveState();
     updateStatsUI();
     updateHistoryUI();
-
     return data;
-  } catch (error) {
-    console.error('fetchIntervalsData error:', error);
-    showAlert('Erro ao buscar dados do Intervals.icu: ' + error.message);
-    throw error;
+  } catch (err) {
+    console.error('fetchIntervalsData:', err);
+    showAlert('Aviso: não foi possível sincronizar com o Intervals.icu. ' + err.message);
   } finally {
     hideLoading();
   }
 }
 
+// ── Estatísticas ──────────────────────────────────────────
 function updateStatsUI() {
-  if (!appState.athleteData) return;
+  const a = appState.athleteData;
+  if (!a) return;
 
-  const athlete = appState.athleteData;
+  const ftp = getActiveFtp();
+  document.getElementById('stat-ftp').textContent = ftp ? `${ftp}W` : '---W';
+  document.getElementById('stat-ctl').textContent = a.ctl ? Math.round(a.ctl) : '0';
+  document.getElementById('stat-atl').textContent = a.atl ? Math.round(a.atl) : '0';
 
-  document.getElementById('stat-ftp').textContent =
-    athlete.ftp ? `${athlete.ftp}W` : '---W';
-
-  document.getElementById('stat-ctl').textContent =
-    athlete.ctl ? Math.round(athlete.ctl) : '0';
-
-  document.getElementById('stat-atl').textContent =
-    athlete.atl ? Math.round(athlete.atl) : '0';
-
-  const tsb = Math.round((athlete.ctl || 0) - (athlete.atl || 0));
+  const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
   document.getElementById('stat-tsb').textContent = tsb > 0 ? `+${tsb}` : `${tsb}`;
 
-  let formText = 'Normal';
-  if (tsb > 10) formText = 'Ótima';
-  else if (tsb > 0) formText = 'Boa';
-  else if (tsb < -10) formText = 'Fadiga';
-  else if (tsb < -20) formText = 'Alta Fadiga';
-  document.getElementById('stat-tsb-sub').textContent = formText;
+  let form = 'Normal';
+  if (tsb > 15) form = 'Ótima';
+  else if (tsb > 5) form = 'Boa';
+  else if (tsb < -20) form = 'Alta fadiga';
+  else if (tsb < -10) form = 'Fadiga';
+  document.getElementById('stat-tsb-sub').textContent = form;
 
   const weekAgo = new Date();
   weekAgo.setDate(weekAgo.getDate() - 7);
-  const weekWorkouts = (appState.workouts || []).filter(w =>
-    new Date(w.start_date_local) >= weekAgo
-  );
-  const weekTSS = weekWorkouts.reduce((sum, w) => sum + (w.icu_training_load || 0), 0);
-
-  document.getElementById('stat-workouts').textContent = weekWorkouts.length;
-  document.getElementById('stat-tss').textContent = `TSS: ${Math.round(weekTSS)}`;
+  const ww = (appState.workouts || []).filter(w => new Date(w.start_date_local) >= weekAgo);
+  const wTSS = ww.reduce((s, w) => s + (w.icu_training_load || 0), 0);
+  document.getElementById('stat-workouts').textContent = ww.length;
+  document.getElementById('stat-tss').textContent = `TSS: ${Math.round(wTSS)}`;
 }
 
+// ── Histórico ─────────────────────────────────────────────
 function updateHistoryUI() {
   const tbody = document.getElementById('history-tbody');
-  const workouts = appState.workouts || [];
+  const list = appState.workouts || [];
 
-  if (workouts.length === 0) {
+  if (!list.length) {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:#64748b;">Sem treinos recentes</td></tr>';
     return;
   }
 
-  tbody.innerHTML = workouts.slice(0, 10).map(w => `
+  tbody.innerHTML = list.slice(0, 10).map(w => `
     <tr>
       <td>${formatDate(w.start_date_local)}</td>
       <td>${w.name || 'Treino'}</td>
@@ -153,87 +178,88 @@ function updateHistoryUI() {
   `).join('');
 }
 
-// Analisar e gerar recomendações — SEMPRE executa ao carregar no botão
-async function analyzeAndRecommend(forceRefresh = true) {
+// ── Análise + Recomendações ───────────────────────────────
+async function analyzeAndRecommend() {
   const btn = document.getElementById('btn-analyze');
+
+  // Validar FTP
+  const ftp = getActiveFtp();
+  if (!ftp) {
+    showAlert('⚠️ Introduz o teu FTP no campo acima antes de analisar.');
+    document.getElementById('ftp-input').focus();
+    return;
+  }
+
+  const duration = parseInt(document.getElementById('duration-select').value);
   btn.disabled = true;
 
   try {
-    // 1. Atualizar dados do Intervals.icu
+    // 1. Atualizar dados
     showLoading('A buscar dados do Intervals.icu...');
     await fetchIntervalsData();
 
-    // 2. Verificar se temos FTP
-    const ftp = appState.athleteData?.ftp;
-    if (!ftp) {
-      showAlert('⚠️ FTP não encontrado no Intervals.icu. Verifica se tens FTP definido nas tuas definições.');
-      // Continuar com FTP estimado a partir dos treinos
-    }
+    // 2. Chamar IA
+    showLoading(`🤖 A gerar 9 treinos de ${duration}min com IA...`);
 
-    // 3. Gerar recomendações
-    showLoading('🤖 A analisar com IA e gerar treinos...');
+    const athleteDataToSend = {
+      ...(appState.athleteData || {}),
+      ftp: ftp  // sempre usa o FTP ativo (manual ou Intervals)
+    };
 
-    const response = await fetch('/.netlify/functions/generate-recommendations', {
+    const res = await fetch('/.netlify/functions/generate-recommendations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        athleteData: appState.athleteData,
-        recentWorkouts: (appState.workouts || []).slice(0, 14)
+        athleteData: athleteDataToSend,
+        recentWorkouts: (appState.workouts || []).slice(0, 14),
+        duration: duration
       })
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Erro ao gerar recomendações');
-    }
-
-    if (!data.recommendations || data.recommendations.length === 0) {
-      throw new Error('Nenhuma recomendação recebida');
-    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações');
+    if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida');
 
     appState.recommendations = data.recommendations;
     appState.lastAnalysis = new Date().toISOString();
 
     saveState();
     updateRecommendationsUI();
-    updateLastSyncTime();
+    updateLastSyncUI();
 
-    // Mostrar info de debug se usou fallback
     if (data.debug?.fallback) {
       showAlert('⚠️ IA indisponível — treinos gerados com valores padrão.', 'error');
     } else {
-      showAlert('✅ Treinos gerados com sucesso!', 'success');
+      showAlert(`✅ ${data.recommendations.length} treinos gerados com sucesso!`, 'success');
     }
 
-  } catch (error) {
-    console.error('analyzeAndRecommend error:', error);
-    showAlert('Erro: ' + error.message);
+  } catch (err) {
+    console.error('analyzeAndRecommend:', err);
+    showAlert('Erro: ' + err.message);
   } finally {
     hideLoading();
     btn.disabled = false;
   }
 }
 
+// ── UI Recomendações ──────────────────────────────────────
 function updateRecommendationsUI() {
   const grid = document.getElementById('recommendations-grid');
   const recs = appState.recommendations || [];
 
-  if (recs.length === 0) {
+  if (!recs.length) {
     grid.innerHTML = `
-      <div style="text-align:center;padding:3rem;color:#64748b;grid-column:1/-1;">
-        <p style="font-size:48px;margin-bottom:1rem;">🤖</p>
-        <p>Clica em "Analisar e Sugerir Treinos" para receber recomendações personalizadas</p>
+      <div style="grid-column:1/-1;text-align:center;padding:3rem;color:#64748b;">
+        <p style="font-size:42px;margin-bottom:1rem;">🤖</p>
+        <p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p>
       </div>`;
     return;
   }
 
   const icons = {
-    'recovery': '🔄',
-    'endurance': '📊',
-    'sweetspot': '🎯',
-    'threshold': '💪',
-    'vo2max': '⚡'
+    recovery: '🔄', endurance: '📊', tempo: '🎵',
+    sweetspot: '🎯', threshold: '💪', overunder: '🔀',
+    vo2max: '⚡', anaerobic: '🚀', sprint: '💥'
   };
 
   grid.innerHTML = recs.map(rec => `
@@ -265,105 +291,109 @@ function updateRecommendationsUI() {
   `).join('');
 }
 
+// ── Download ZWO ──────────────────────────────────────────
 async function downloadZWO(workoutId) {
-  try {
-    const workout = (appState.recommendations || []).find(r => r.id === workoutId);
-    if (!workout) {
-      showAlert('Treino não encontrado');
-      return;
-    }
+  const workout = (appState.recommendations || []).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
 
+  try {
     showLoading('A gerar ficheiro .zwo...');
 
-    const response = await fetch('/.netlify/functions/generate-zwo', {
+    const res = await fetch('/.netlify/functions/generate-zwo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         workout,
-        ftp: appState.athleteData?.ftp || 200
+        ftp: getActiveFtp() || 200
       })
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Erro ao gerar ZWO');
-    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar ZWO');
 
     const blob = new Blob([data.zwoContent], { type: 'application/xml' });
-    const url = window.URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${workout.title.replace(/[^a-z0-9]/gi, '_')}.zwo`;
     document.body.appendChild(a);
     a.click();
-    window.URL.revokeObjectURL(url);
+    URL.revokeObjectURL(url);
     a.remove();
 
     showAlert('✅ Ficheiro .zwo descarregado! Importa-o no MyWhoosh.', 'success');
-
-  } catch (error) {
-    console.error('downloadZWO error:', error);
-    showAlert('Erro ao gerar .zwo: ' + error.message);
+  } catch (err) {
+    showAlert('Erro ao gerar .zwo: ' + err.message);
   } finally {
     hideLoading();
   }
 }
 
-function updateLastSyncTime() {
-  const elem = document.getElementById('last-sync-time');
-  if (!appState.lastAnalysis) return;
-
-  const date = new Date(appState.lastAnalysis);
-  const now = new Date();
-  const diffMin = Math.floor((now - date) / (1000 * 60));
-  const diffHours = Math.floor(diffMin / 60);
-
-  if (diffMin < 1) elem.textContent = 'Agora mesmo';
-  else if (diffMin < 60) elem.textContent = `Há ${diffMin}min`;
-  else if (diffHours < 24) elem.textContent = `Há ${diffHours}h`;
-  else elem.textContent = formatDate(appState.lastAnalysis);
+// ── Última análise ────────────────────────────────────────
+function updateLastSyncUI() {
+  document.getElementById('last-sync-time').textContent =
+    formatDateTime(appState.lastAnalysis);
 }
 
+// ── Análise automática ────────────────────────────────────
 function checkAutoAnalysis() {
   const now = new Date();
   if (now.getHours() < CONFIG.autoAnalyzeHour) return;
-
   if (appState.lastAnalysis) {
-    const lastDate = new Date(appState.lastAnalysis);
-    if (lastDate.toDateString() === now.toDateString()) return; // já correu hoje
+    const last = new Date(appState.lastAnalysis);
+    if (last.toDateString() === now.toDateString()) return;
   }
-
-  console.log('Análise automática diária...');
-  analyzeAndRecommend();
+  const ftp = getActiveFtp();
+  if (ftp) {
+    console.log('Análise automática diária...');
+    analyzeAndRecommend();
+  }
 }
 
-// Inicialização
+// ── Init ──────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
   loadState();
 
-  // Mostrar dados guardados enquanto carrega novos
-  if (appState.athleteData) {
-    updateStatsUI();
-    updateHistoryUI();
+  // Restaurar duração selecionada
+  if (appState.selectedDuration) {
+    document.getElementById('duration-select').value = appState.selectedDuration;
   }
-  if ((appState.recommendations || []).length > 0) {
-    updateRecommendationsUI();
-  }
-  updateLastSyncTime();
 
-  // Botão sempre executa análise completa
-  document.getElementById('btn-analyze').addEventListener('click', () => {
-    analyzeAndRecommend(true);
+  // Mostrar dados guardados imediatamente
+  syncFtpToInput();
+  if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
+  if ((appState.recommendations || []).length > 0) updateRecommendationsUI();
+  updateLastSyncUI();
+
+  // Listener: FTP manual
+  document.getElementById('ftp-input').addEventListener('change', (e) => {
+    const val = parseInt(e.target.value);
+    if (val >= 100 && val <= 500) {
+      appState.manualFtp = val;
+      document.getElementById('ftp-status').textContent = '✏️ introduzido manualmente';
+      document.getElementById('ftp-status').className = 'ftp-status manual';
+      document.getElementById('stat-ftp').textContent = `${val}W`;
+      saveState();
+    } else if (!e.target.value) {
+      // Campo limpo → volta ao Intervals
+      appState.manualFtp = null;
+      syncFtpToInput();
+      saveState();
+    }
   });
 
-  // Carregar dados do Intervals.icu em background
-  try {
-    await fetchIntervalsData();
-  } catch (e) {
-    // erro já mostrado na função
-  }
+  // Listener: duração
+  document.getElementById('duration-select').addEventListener('change', (e) => {
+    appState.selectedDuration = parseInt(e.target.value);
+    saveState();
+  });
 
-  // Verificar análise automática
+  // Listener: botão analisar
+  document.getElementById('btn-analyze').addEventListener('click', analyzeAndRecommend);
+
+  // Buscar dados Intervals.icu em background
+  try { await fetchIntervalsData(); } catch(e) {}
+
+  // Análise automática
   checkAutoAnalysis();
 });

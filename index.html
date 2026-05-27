@@ -6,40 +6,44 @@
 <title>Treino App v1.0 - Dashboard Inteligente</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { 
+body {
   background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
-  color: #e2e8f0; 
+  color: #e2e8f0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
   min-height: 100vh;
 }
 
-/* HEADER */
 header {
   background: rgba(15, 23, 42, 0.95);
   border-bottom: 1px solid rgba(59, 130, 246, 0.3);
-  padding: 1.25rem 2rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  padding: 1rem 2rem;
   backdrop-filter: blur(10px);
 }
 
-.header-left { 
+.header-row1 {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
 }
 
-.header-title { 
-  font-size: 22px; 
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.header-title {
+  font-size: 22px;
   font-weight: 600;
   background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
-.last-sync { 
-  font-size: 12px; 
+.last-sync {
+  font-size: 12px;
   color: #94a3b8;
 }
 
@@ -48,81 +52,157 @@ header {
   font-weight: 500;
 }
 
-.header-right { 
-  display: flex; 
-  align-items: center; 
-  gap: 1.25rem; 
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
 }
 
-.btn-sync {
-  background: rgba(59, 130, 246, 0.1);
-  border: 1px solid rgba(59, 130, 246, 0.5);
+/* Controlos no header: FTP + Duração + Botão */
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.control-label {
+  font-size: 10px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 600;
+}
+
+.ftp-input-wrap {
+  display: flex;
+  align-items: center;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.ftp-input {
+  background: transparent;
+  border: none;
   color: #3b82f6;
+  font-size: 15px;
+  font-weight: 700;
+  width: 64px;
+  padding: 7px 4px 7px 10px;
+  outline: none;
+  font-family: inherit;
+}
+
+.ftp-input::-webkit-inner-spin-button,
+.ftp-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+.ftp-unit {
+  font-size: 12px;
+  color: #64748b;
+  padding-right: 8px;
+  font-weight: 500;
+}
+
+.ftp-status {
+  font-size: 10px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.ftp-status.synced { color: #10b981; }
+.ftp-status.manual { color: #f59e0b; }
+
+select.duration-select {
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 8px;
+  color: #3b82f6;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 28px 7px 10px;
+  outline: none;
+  cursor: pointer;
+  font-family: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+select.duration-select option {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.btn-analyze {
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  border: none;
+  color: white;
   padding: 10px 20px;
   border-radius: 8px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
+  white-space: nowrap;
 }
 
-.btn-sync:hover {
-  background: rgba(59, 130, 246, 0.2);
-  border-color: #3b82f6;
+.btn-analyze:hover { opacity: 0.9; transform: translateY(-1px); }
+.btn-analyze:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.user-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.btn-sync:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.user-profile { 
-  display: flex; 
-  align-items: center; 
-  gap: 10px; 
-}
-
-.avatar { 
-  width: 42px; 
-  height: 42px; 
-  border-radius: 50%; 
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
   background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
-  display: flex; 
-  align-items: center; 
-  justify-content: center; 
-  font-size: 14px; 
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
   font-weight: 600;
   color: white;
   border: 2px solid rgba(59, 130, 246, 0.3);
+  flex-shrink: 0;
 }
 
-/* LOADING */
+/* Loading */
 .loading {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(15, 23, 42, 0.95);
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(15, 23, 42, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(6px);
 }
 
-.loading-content {
-  text-align: center;
-}
+.loading-content { text-align: center; }
 
 .spinner {
   border: 4px solid rgba(59, 130, 246, 0.3);
   border-top: 4px solid #3b82f6;
   border-radius: 50%;
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   animation: spin 1s linear infinite;
-  margin: 0 auto 20px;
+  margin: 0 auto 16px;
 }
 
 @keyframes spin {
@@ -130,17 +210,17 @@ header {
   100% { transform: rotate(360deg); }
 }
 
-/* MAIN */
-main { 
-  padding: 2.5rem 2rem; 
-  max-width: 1400px; 
-  margin: 0 auto; 
+/* Main */
+main {
+  padding: 2rem;
+  max-width: 1400px;
+  margin: 0 auto;
 }
 
-.section-title { 
-  font-size: 18px; 
-  font-weight: 600; 
-  margin: 2.5rem 0 1.25rem 0; 
+.section-title {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 2rem 0 1rem 0;
   color: #e2e8f0;
   display: flex;
   align-items: center;
@@ -150,22 +230,23 @@ main {
 .section-title::before {
   content: '';
   width: 4px;
-  height: 24px;
+  height: 22px;
   background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
   border-radius: 2px;
+  flex-shrink: 0;
 }
 
-/* STATS */
-.stats-grid { 
-  display: grid; 
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); 
-  gap: 1rem; 
-  margin-bottom: 2.5rem; 
+/* Stats */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
 }
 
-.stat-card { 
+.stat-card {
   background: rgba(15, 23, 42, 0.8);
-  padding: 1.25rem; 
+  padding: 1.1rem;
   border-radius: 12px;
   border: 1px solid rgba(59, 130, 246, 0.2);
   backdrop-filter: blur(10px);
@@ -177,281 +258,304 @@ main {
   transform: translateY(-2px);
 }
 
-.stat-label { 
-  font-size: 11px; 
-  color: #94a3b8; 
-  margin-bottom: 10px; 
-  text-transform: uppercase; 
+.stat-label {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-bottom: 8px;
+  text-transform: uppercase;
   letter-spacing: 0.8px;
   font-weight: 600;
 }
 
-.stat-value { 
-  font-size: 26px; 
+.stat-value {
+  font-size: 24px;
   font-weight: 700;
   background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
-.stat-sub { 
-  font-size: 11px; 
-  color: #64748b; 
-  margin-top: 6px;
+.stat-sub {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 5px;
 }
 
-/* RECOMMENDATIONS */
-.recommendations-grid { 
-  display: grid; 
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); 
-  gap: 1.25rem; 
-  margin-bottom: 2.5rem; 
+/* Recommendations grid — 3 cols para 9 treinos */
+.recommendations-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 2rem;
 }
 
-.card { 
+@media (max-width: 1100px) {
+  .recommendations-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 700px) {
+  .recommendations-grid { grid-template-columns: 1fr; }
+}
+
+.card {
   background: rgba(15, 23, 42, 0.8);
   border: 1px solid rgba(59, 130, 246, 0.2);
-  border-radius: 12px; 
-  padding: 1.5rem;
+  border-radius: 12px;
+  padding: 1.25rem;
   backdrop-filter: blur(10px);
   transition: all 0.3s;
+  display: flex;
+  flex-direction: column;
 }
 
 .card:hover {
   border-color: rgba(59, 130, 246, 0.5);
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.2);
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.15);
 }
 
-.card-title { 
-  font-size: 17px; 
-  font-weight: 600; 
-  margin-bottom: 14px;
+.card-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
 }
 
-.card-description { 
-  font-size: 13px; 
-  color: #cbd5e1; 
-  line-height: 1.7; 
-  margin-bottom: 14px;
+.card-description {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.7;
+  margin-bottom: 12px;
   background: rgba(59, 130, 246, 0.05);
-  padding: 12px;
+  padding: 10px 12px;
   border-radius: 8px;
   border-left: 3px solid rgba(59, 130, 246, 0.5);
+  flex: 1;
 }
 
-.card-meta { 
-  display: grid; 
-  grid-template-columns: 1fr 1fr; 
-  gap: 10px; 
-  font-size: 12px; 
-  margin-bottom: 14px; 
-  padding: 12px 0; 
+.card-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 11px;
+  margin-bottom: 12px;
+  padding: 10px 0;
   border-top: 1px solid rgba(59, 130, 246, 0.2);
   border-bottom: 1px solid rgba(59, 130, 246, 0.2);
 }
 
-.meta-item { 
-  display: flex; 
-  justify-content: space-between;
-}
+.meta-item { display: flex; justify-content: space-between; }
+.meta-label { color: #94a3b8; text-transform: uppercase; font-size: 10px; }
+.meta-value { font-weight: 600; color: #3b82f6; }
 
-.meta-label { 
-  color: #94a3b8;
-  font-size: 11px;
-  text-transform: uppercase;
-}
-
-.meta-value { 
-  font-weight: 600;
-  color: #3b82f6;
-}
-
-.btn-accept { 
+.btn-accept {
   background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
   border: none;
   color: white;
-  border-radius: 8px; 
-  padding: 12px; 
-  font-size: 14px; 
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
   font-weight: 600;
-  cursor: pointer; 
+  cursor: pointer;
   width: 100%;
   text-transform: uppercase;
   transition: all 0.2s;
+  letter-spacing: 0.3px;
 }
 
-.btn-accept:hover {
-  transform: scale(1.02);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-}
+.btn-accept:hover { opacity: 0.9; transform: scale(1.01); }
 
-.btn-accept:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* TABLE */
+/* Table */
 .table-container {
   background: rgba(15, 23, 42, 0.8);
   border: 1px solid rgba(59, 130, 246, 0.2);
   border-radius: 12px;
-  padding: 1.5rem;
+  padding: 1.25rem;
+  overflow-x: auto;
 }
 
-.history-table { 
-  width: 100%; 
-  border-collapse: collapse; 
-  font-size: 13px; 
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
 }
 
-.history-table th { 
+.history-table th {
   background: rgba(59, 130, 246, 0.1);
-  padding: 14px; 
-  text-align: left; 
+  padding: 12px 14px;
+  text-align: left;
   font-weight: 600;
   border-bottom: 2px solid rgba(59, 130, 246, 0.3);
   color: #94a3b8;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 10px;
 }
 
-.history-table td { 
-  padding: 14px; 
+.history-table td {
+  padding: 12px 14px;
   border-bottom: 1px solid rgba(59, 130, 246, 0.1);
 }
 
-.badge { 
+.badge {
   background: rgba(16, 185, 129, 0.2);
-  color: #10b981; 
-  padding: 4px 12px; 
-  border-radius: 6px; 
-  font-size: 11px; 
+  color: #10b981;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 11px;
   font-weight: 600;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 3rem;
-  color: #64748b;
-}
-
-footer {
-  text-align: center;
-  padding: 2rem;
-  border-top: 1px solid rgba(59, 130, 246, 0.2);
-  color: #64748b;
-  font-size: 13px;
 }
 
 .alert {
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.3);
   color: #fca5a5;
-  padding: 1rem;
+  padding: 0.85rem 1rem;
   border-radius: 8px;
   margin-bottom: 1rem;
+  font-size: 14px;
+}
+
+.alert.success {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+
+footer {
+  text-align: center;
+  padding: 1.5rem;
+  border-top: 1px solid rgba(59, 130, 246, 0.2);
+  color: #64748b;
+  font-size: 12px;
 }
 </style>
 </head>
 <body>
 
-<div id="loading" class="loading" style="display: none;">
+<div id="loading" class="loading" style="display:none;">
   <div class="loading-content">
     <div class="spinner"></div>
-    <div style="font-size: 16px; color: #3b82f6; font-weight: 600;">A carregar...</div>
-    <div id="loading-text" style="font-size: 13px; color: #94a3b8; margin-top: 8px;"></div>
+    <div style="font-size:15px;color:#3b82f6;font-weight:600;">A processar...</div>
+    <div id="loading-text" style="font-size:12px;color:#94a3b8;margin-top:6px;"></div>
   </div>
 </div>
 
 <header>
-  <div class="header-left">
-    <div class="header-title">🚴 Treino App v1.0</div>
-    <div class="last-sync">
-      Última análise: <span id="last-sync-time" class="sync-time">Nunca</span>
+  <div class="header-row1">
+    <div class="header-left">
+      <div class="header-title">🚴 Treino App v1.0</div>
+      <div class="last-sync">
+        Última análise: <span id="last-sync-time" class="sync-time">—</span>
+      </div>
     </div>
-  </div>
-  <div class="header-right">
-    <button id="btn-analyze" class="btn-sync">🧠 Analisar e Sugerir Treinos</button>
-    <div class="user-profile">
-      <div class="avatar">FM</div>
-      <div style="font-size: 14px; font-weight: 500;">Frederico</div>
+
+    <div class="header-right">
+      <div class="header-controls">
+
+        <!-- FTP editável -->
+        <div class="control-group">
+          <span class="control-label">FTP</span>
+          <div class="ftp-input-wrap">
+            <input
+              type="number"
+              id="ftp-input"
+              class="ftp-input"
+              placeholder="240"
+              min="100"
+              max="500"
+              title="Introduz o teu FTP manualmente"
+            >
+            <span class="ftp-unit">W</span>
+          </div>
+          <span id="ftp-status" class="ftp-status">a carregar...</span>
+        </div>
+
+        <!-- Duração -->
+        <div class="control-group">
+          <span class="control-label">Duração</span>
+          <select id="duration-select" class="duration-select">
+            <option value="45">45 min</option>
+            <option value="60" selected>60 min</option>
+            <option value="75">75 min</option>
+            <option value="90">90 min</option>
+          </select>
+        </div>
+
+        <!-- Botão analisar -->
+        <button id="btn-analyze" class="btn-analyze">
+          🧠 Analisar e Sugerir Treinos
+        </button>
+
+      </div>
+
+      <div class="user-profile">
+        <div class="avatar">FM</div>
+        <div style="font-size:14px;font-weight:500;">Frederico</div>
+      </div>
     </div>
   </div>
 </header>
 
 <main>
 
-<div id="alert-container"></div>
+  <div id="alert-container"></div>
 
-<div class="stats-grid" id="stats-grid">
-  <div class="stat-card">
-    <div class="stat-label">FTP</div>
-    <div class="stat-value" id="stat-ftp">---</div>
-  </div>
-  
-  <div class="stat-card">
-    <div class="stat-label">CTL (Fitness)</div>
-    <div class="stat-value" id="stat-ctl">---</div>
-    <div class="stat-sub">30 dias</div>
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">FTP</div>
+      <div class="stat-value" id="stat-ftp">---W</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">CTL (Fitness)</div>
+      <div class="stat-value" id="stat-ctl">---</div>
+      <div class="stat-sub">30 dias</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">ATL (Fadiga)</div>
+      <div class="stat-value" id="stat-atl">---</div>
+      <div class="stat-sub">7 dias</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">TSB (Forma)</div>
+      <div class="stat-value" id="stat-tsb">---</div>
+      <div class="stat-sub" id="stat-tsb-sub">---</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Treinos Semana</div>
+      <div class="stat-value" id="stat-workouts">---</div>
+      <div class="stat-sub" id="stat-tss">TSS: ---</div>
+    </div>
   </div>
 
-  <div class="stat-card">
-    <div class="stat-label">ATL (Fadiga)</div>
-    <div class="stat-value" id="stat-atl">---</div>
-    <div class="stat-sub">7 dias</div>
+  <h2 class="section-title">Recomendações de Hoje</h2>
+  <div class="recommendations-grid" id="recommendations-grid">
+    <div style="grid-column:1/-1;text-align:center;padding:3rem;color:#64748b;">
+      <p style="font-size:42px;margin-bottom:1rem;">🤖</p>
+      <p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p>
+    </div>
   </div>
 
-  <div class="stat-card">
-    <div class="stat-label">TSB (Forma)</div>
-    <div class="stat-value" id="stat-tsb">---</div>
-    <div class="stat-sub" id="stat-tsb-sub">---</div>
+  <h2 class="section-title">Últimos Treinos</h2>
+  <div class="table-container">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>Data</th><th>Tipo</th><th>Duração</th>
+          <th>Pot. Norm.</th><th>TSS</th><th>Estado</th>
+        </tr>
+      </thead>
+      <tbody id="history-tbody">
+        <tr><td colspan="6" style="text-align:center;padding:2rem;color:#64748b;">A carregar...</td></tr>
+      </tbody>
+    </table>
   </div>
-
-  <div class="stat-card">
-    <div class="stat-label">Treinos Semana</div>
-    <div class="stat-value" id="stat-workouts">---</div>
-    <div class="stat-sub" id="stat-tss">---</div>
-  </div>
-</div>
-
-<h2 class="section-title">Recomendações de Hoje</h2>
-<div class="recommendations-grid" id="recommendations-grid">
-  <div class="empty-state">
-    <p style="font-size: 48px; margin-bottom: 1rem;">🤖</p>
-    <p>Clica em "Analisar e Sugerir Treinos" para receber recomendações personalizadas</p>
-  </div>
-</div>
-
-<h2 class="section-title">Últimos Treinos</h2>
-<div class="table-container">
-  <table class="history-table">
-    <thead>
-      <tr>
-        <th>Data</th>
-        <th>Tipo</th>
-        <th>Duração</th>
-        <th>Pot. Norm</th>
-        <th>TSS</th>
-        <th>Status</th>
-      </tr>
-    </thead>
-    <tbody id="history-tbody">
-      <tr>
-        <td colspan="6" class="empty-state">A carregar histórico...</td>
-      </tr>
-    </tbody>
-  </table>
-</div>
 
 </main>
 
 <footer>
-  <p>🚴 Treino App v1.0 - Dashboard Inteligente</p>
-  <p style="margin-top:8px;font-size:12px;">Frederico Martins • XCO MTB Racing</p>
+  <p>🚴 Treino App v1.0 — Dashboard Inteligente</p>
+  <p style="margin-top:6px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="app.js"></script>
-
 </body>
 </html>
