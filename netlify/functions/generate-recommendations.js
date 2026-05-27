@@ -53,7 +53,6 @@ function sanitize(w, targetDuration) {
       descanso: b.descanso !== undefined ? Math.min(Math.max(b.descanso, 0), 3) : 0
     }));
 
-  // Fechar duração exacta
   let remaining = targetDuration - calcTotal(s);
   if (remaining !== 0 && s.blocos.length > 0) {
     for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
@@ -106,7 +105,7 @@ function buildDescription(workout, intervals) {
   return d;
 }
 
-function toFrontend(workout, intervals, ftp, index) {
+function toFrontend(workout, intervals, ftp, index, justificacao = '') {
   const total  = intervals.reduce((s, i) => s + i.duracao, 0);
   const tss    = calcTSS(intervals);
   const avgPow = Math.round(intervals.reduce((s, i) => s + i.power * i.duracao, 0) / total);
@@ -121,6 +120,7 @@ function toFrontend(workout, intervals, ftp, index) {
     type: typeMap[workout.tipo] || 'endurance',
     title: workout.tipo,
     description: buildDescription(workout, intervals),
+    justificacao,
     duration: total,
     power: avgPow,
     tss,
@@ -129,8 +129,8 @@ function toFrontend(workout, intervals, ftp, index) {
   };
 }
 
-// ─── Prompt para grupo de 3 treinos ──────────────────────────────────────────
-function buildPrompt(tipos, athleteData, recentWorkouts, duration) {
+// ─── Prompt treinos (grupo de 3) ─────────────────────────────────────────────
+function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
   const workoutsText = recentWorkouts.slice(0, 5).map(w =>
     `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
@@ -194,7 +194,6 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
       "arrefecimento": 5,
       "duracao_total": ${duration},
       "blocos": [
-        { "duracao": 10, "zona": "z1_recovery", "descanso": 0 },
         { "duracao": 10, "zona": "z1_recovery", "descanso": 0 }
       ]
     }
@@ -202,10 +201,57 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 }`;
 }
 
-// ─── Chamada Gemini com timeout de 20s ───────────────────────────────────────
+// ─── Prompt análise (4ª chamada) ─────────────────────────────────────────────
+function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis) {
+  const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
+  const workoutsText = recentWorkouts.slice(0, 7).map(w =>
+    `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
+    `${w.name || 'Treino'}, ${Math.round((w.moving_time||0)/60)}min, ` +
+    `${Math.round(w.icu_weighted_avg_watts||0)}W, TSS ${Math.round(w.icu_training_load||0)}`
+  ).join('\n') || '- Sem dados';
+
+  return `És um treinador profissional de ciclismo experiente. Analisa os dados do atleta e faz recomendações.
+
+DADOS DO ATLETA:
+- FTP: ${athleteData.ftp}W
+- CTL (fitness 30 dias): ${Math.round(athleteData.ctl||0)}
+- ATL (fadiga 7 dias): ${Math.round(athleteData.atl||0)}
+- TSB (forma): ${tsb} ${tsb > 10 ? '(bem recuperado)' : tsb < -10 ? '(fatigado)' : '(neutro)'}
+
+HISTÓRICO RECENTE:
+${workoutsText}
+
+TREINOS DISPONÍVEIS HOJE: ${tiposDisponiveis.join(', ')}
+
+TAREFA:
+1. Analisa o estado actual do atleta (CTL, ATL, TSB, padrão dos últimos treinos)
+2. Escolhe o treino mais adequado para HOJE
+3. Justifica detalhadamente a escolha
+4. Dá uma frase curta de contexto para cada um dos outros treinos
+
+RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
+{
+  "recomendado": "Sweet Spot",
+  "justificacao_detalhada": "Com TSB de +9 estás bem recuperado mas sem fadiga excessiva. Os últimos 2 treinos foram de endurance (17/05 e 14/05), por isso é boa altura para aumentar ligeiramente a intensidade. O Sweet Spot consolida o FTP sem acumular demasiada fadiga, ideal para o teu objectivo actual.",
+  "analise_geral": "Forma: Boa. CTL estável a 33, ATL baixa a 24. Bom momento para treino de qualidade.",
+  "justificacoes": {
+    "Recovery": "Reserva para após treino muito intenso ou sintomas de fadiga.",
+    "Endurance": "Boa opção se precisares de volume sem stress.",
+    "Tempo": "Alternativa se quiseres trabalhar resistência aeróbica.",
+    "Sweet Spot": "RECOMENDADO — ideal para o teu estado actual.",
+    "Threshold": "Possível mas exigente — guarda para quando tiveres TSB mais alto.",
+    "Over-Under": "Treino duro, melhor deixar para outro dia.",
+    "VO2 Max": "Muito intenso para hoje.",
+    "Anaerobic": "Não adequado com CTL ainda a construir.",
+    "Sprint": "Reserva para fase de pico de forma."
+  }
+}`;
+}
+
+// ─── Chamada Gemini com timeout de 25s ───────────────────────────────────────
 async function callGemini(prompt, apiKey) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), 25000); // 25s timeout
 
   try {
     const res = await fetch(
@@ -228,7 +274,7 @@ async function callGemini(prompt, apiKey) {
     const data  = await res.json();
     const raw   = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
-    return JSON.parse(clean).treinos || [];
+    return JSON.parse(clean);
   } finally {
     clearTimeout(timer);
   }
@@ -237,11 +283,11 @@ async function callGemini(prompt, apiKey) {
 // ─── Fallback por tipo ────────────────────────────────────────────────────────
 function getFallbackTreino(tipo, duration) {
   function makeBlocos(zona, warmup, numBlocos, descanso) {
-    const workTime     = duration - warmup - 5;
+    const workTime      = duration - warmup - 5;
     const totalDescanso = descanso * (numBlocos - 1);
-    const totalWork    = workTime - totalDescanso;
-    const blockSize    = Math.min(Math.floor(totalWork / numBlocos), 20);
-    const remainder    = totalWork - blockSize * numBlocos;
+    const totalWork     = workTime - totalDescanso;
+    const blockSize     = Math.min(Math.floor(totalWork / numBlocos), 20);
+    const remainder     = totalWork - blockSize * numBlocos;
     return Array.from({ length: numBlocos }, (_, i) => ({
       duracao: i === 0 ? blockSize + remainder : blockSize,
       zona,
@@ -252,7 +298,7 @@ function getFallbackTreino(tipo, duration) {
   if (tipo === 'Over-Under') {
     const warmup   = 10;
     const workTime = duration - warmup - 5;
-    const pairs    = Math.floor(workTime / 10); // 4+3+3 por par
+    const pairs    = Math.floor(workTime / 10);
     const blocos   = [];
     for (let i = 0; i < pairs; i++) {
       blocos.push({ duracao: 4, zona: 'z5_threshold', descanso: 0 });
@@ -281,23 +327,46 @@ function getFallbackTreino(tipo, duration) {
   };
 }
 
-// ─── Processar um grupo em paralelo ──────────────────────────────────────────
+// ─── Processar grupo de treinos ───────────────────────────────────────────────
 async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey) {
   try {
-    const prompt  = buildPrompt(tipos, athleteData, recentWorkouts, duration);
-    const treinos = await callGemini(prompt, apiKey);
+    const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration);
+    const parsed  = await callGemini(prompt, apiKey);
+    const treinos = parsed.treinos || [];
 
-    // Garantir que cada tipo do grupo está presente
     return tipos.map(tipo => {
       const encontrado = treinos.filter(validateWorkout).find(w => w.tipo === tipo);
       if (encontrado) return sanitize(encontrado, duration);
-      console.log(`Fallback individual para: ${tipo}`);
+      console.log(`Fallback individual: ${tipo}`);
       return sanitize(getFallbackTreino(tipo, duration), duration);
     });
-
   } catch (err) {
-    console.error(`Erro grupo [${tipos.join(', ')}], fallback completo:`, err.message);
+    console.error(`Erro grupo [${tipos.join(', ')}]:`, err.message);
     return tipos.map(tipo => sanitize(getFallbackTreino(tipo, duration), duration));
+  }
+}
+
+// ─── Processar análise (4ª chamada) ──────────────────────────────────────────
+async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, apiKey) {
+  try {
+    const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis);
+    const parsed = await callGemini(prompt, apiKey);
+    return parsed;
+  } catch (err) {
+    console.error('Erro na análise:', err.message);
+    // Fallback da análise
+    const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
+    let recomendado = 'Endurance';
+    if (tsb < -10) recomendado = 'Recovery';
+    else if (tsb > 15) recomendado = 'Threshold';
+    else if (tsb > 5) recomendado = 'Sweet Spot';
+
+    return {
+      recomendado,
+      justificacao_detalhada: `Com TSB de ${tsb > 0 ? '+' : ''}${tsb}, CTL de ${Math.round(athleteData.ctl||0)} e ATL de ${Math.round(athleteData.atl||0)}, o treino de ${recomendado} é o mais adequado para hoje.`,
+      analise_geral: `TSB: ${tsb > 0 ? '+' : ''}${tsb} — ${tsb > 10 ? 'Boa forma, bom momento para treino de qualidade.' : tsb < -10 ? 'Alguma fadiga acumulada, privilegia recuperação.' : 'Estado neutro, mantém o plano habitual.'}`,
+      justificacoes: Object.fromEntries(tiposDisponiveis.map(t => [t, t === recomendado ? 'RECOMENDADO para hoje.' : 'Alternativa disponível.']))
+    };
   }
 }
 
@@ -328,30 +397,47 @@ exports.handler = async (event) => {
   if (!apiKey)
     return { statusCode: 500, headers, body: JSON.stringify({ error: 'Google API Key não configurada no Netlify.' }) };
 
-  // 3 grupos em PARALELO — resolve o timeout de 30s
   const grupos = [
     ['Recovery', 'Endurance', 'Tempo'],
     ['Sweet Spot', 'Threshold', 'Over-Under'],
     ['VO2 Max', 'Anaerobic', 'Sprint']
   ];
 
-  const resultados = await Promise.all(
-    grupos.map(grupo => processGrupo(grupo, athleteData, recentWorkouts || [], duration, apiKey))
-  );
+  const todosOsTipos = grupos.flat();
 
-  // Flatten: [[3 treinos], [3 treinos], [3 treinos]] → [9 treinos]
-  const todosTreinos = resultados.flat();
+  // 4 chamadas em PARALELO — 3 grupos de treinos + 1 análise
+  const [g1, g2, g3, analise] = await Promise.all([
+    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, apiKey),
+    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, apiKey),
+    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, apiKey),
+    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, apiKey)
+  ]);
 
+  const todosTreinos = [...g1, ...g2, ...g3];
+
+  // Juntar justificações da análise a cada treino
   const recommendations = todosTreinos.map((w, i) => {
-    const intervals = buildIntervals(w, ftp);
-    return toFrontend(w, intervals, ftp, i);
+    const justificacao = analise.justificacoes?.[w.tipo] || '';
+    const intervals    = buildIntervals(w, ftp);
+    return toFrontend(w, intervals, ftp, i, justificacao);
   });
+
+  // Marcar o treino recomendado
+  const recomendadoIdx = recommendations.findIndex(r => r.title === analise.recomendado);
+  if (recomendadoIdx >= 0) {
+    recommendations[recomendadoIdx].isRecomendado = true;
+  }
 
   return {
     statusCode: 200,
     headers,
     body: JSON.stringify({
       recommendations,
+      analise: {
+        recomendado: analise.recomendado,
+        justificacao_detalhada: analise.justificacao_detalhada,
+        analise_geral: analise.analise_geral
+      },
       debug: { total: recommendations.length, ftp, duration }
     })
   };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v9 - Dashboard Inteligente</title>
+<title>Treino App v10 - Dashboard Inteligente</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -420,6 +420,81 @@ main {
   color: #6ee7b7;
 }
 
+
+/* Card recomendado */
+.card.recomendado {
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.3);
+  position: relative;
+}
+
+.card.recomendado::before {
+  content: '⭐ RECOMENDADO HOJE';
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 12px;
+  border-radius: 20px;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+
+/* Análise geral */
+.analise-box {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.analise-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.analise-geral {
+  font-size: 13px;
+  color: #94a3b8;
+  line-height: 1.6;
+}
+
+.analise-recomendacao {
+  font-size: 13px;
+  color: #e2e8f0;
+  line-height: 1.7;
+  background: rgba(245, 158, 11, 0.07);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-left: 3px solid #f59e0b;
+}
+
+/* Justificação curta no card */
+.card-justificacao {
+  font-size: 11px;
+  color: #64748b;
+  font-style: italic;
+  margin-top: 6px;
+  padding: 0 2px;
+  line-height: 1.5;
+}
+
+.card.recomendado .card-justificacao {
+  color: #fbbf24;
+}
+
 footer {
   text-align: center;
   padding: 1.5rem;
@@ -442,7 +517,7 @@ footer {
 <header>
   <div class="header-row1">
     <div class="header-left">
-      <div class="header-title">🚴 Treino App v9</div>
+      <div class="header-title">🚴 Treino App v10</div>
       <div class="last-sync">
         Última análise: <span id="last-sync-time" class="sync-time">—</span>
       </div>
@@ -526,6 +601,12 @@ footer {
     </div>
   </div>
 
+  <div id="analise-box" class="analise-box" style="display:none;">
+    <div class="analise-header">🧠 Análise do Treinador IA</div>
+    <div id="analise-geral" class="analise-geral"></div>
+    <div id="analise-recomendacao" class="analise-recomendacao"></div>
+  </div>
+
   <h2 class="section-title">Recomendações de Hoje</h2>
   <div class="recommendations-grid" id="recommendations-grid">
     <div style="grid-column:1/-1;text-align:center;padding:3rem;color:#64748b;">
@@ -552,7 +633,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v9 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v10 — Dashboard Inteligente</p>
   <p style="margin-top:6px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 

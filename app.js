@@ -8,6 +8,7 @@ let appState = {
   athleteData: null,
   workouts: [],
   recommendations: [],
+  analise: null,
   manualFtp: null,        // FTP introduzido manualmente
   selectedDuration: 60    // duração selecionada
 };
@@ -221,9 +222,11 @@ async function analyzeAndRecommend() {
     if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida');
 
     appState.recommendations = data.recommendations;
+    appState.analise = data.analise || null;
     appState.lastAnalysis = new Date().toISOString();
 
     saveState();
+    updateAnaliseUI();
     updateRecommendationsUI();
     updateLastSyncUI();
 
@@ -240,6 +243,23 @@ async function analyzeAndRecommend() {
     hideLoading();
     btn.disabled = false;
   }
+}
+
+
+// ── UI Análise ───────────────────────────────────────────────────────────────
+function updateAnaliseUI() {
+  const analise = appState.analise;
+  const box = document.getElementById('analise-box');
+  if (!analise || !box) { if(box) box.style.display = 'none'; return; }
+
+  box.style.display = 'flex';
+
+  const geral = document.getElementById('analise-geral');
+  const rec   = document.getElementById('analise-recomendacao');
+
+  if (geral) geral.textContent = analise.analise_geral || '';
+  if (rec)   rec.innerHTML =
+    `<strong>💡 Treino recomendado: ${analise.recomendado || '—'}</strong><br>${analise.justificacao_detalhada || ''}`;
 }
 
 // ── UI Recomendações ──────────────────────────────────────
@@ -263,9 +283,10 @@ function updateRecommendationsUI() {
   };
 
   grid.innerHTML = recs.map(rec => `
-    <div class="card">
+    <div class="card${rec.isRecomendado ? ' recomendado' : ''}">
       <div class="card-title">${icons[rec.type] || '🚴'} ${rec.title}</div>
       <div class="card-description">${rec.description}</div>
+      ${rec.justificacao ? `<div class="card-justificacao">💬 ${rec.justificacao}</div>` : ''}
       <div class="card-meta">
         <div class="meta-item">
           <span class="meta-label">Duração</span>
@@ -362,6 +383,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Mostrar dados guardados imediatamente
   syncFtpToInput();
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
+  if (appState.analise) updateAnaliseUI();
   if ((appState.recommendations || []).length > 0) updateRecommendationsUI();
   updateLastSyncUI();
 
