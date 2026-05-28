@@ -116,7 +116,13 @@ async function fetchIntervalsData() {
     if (!res.ok) throw new Error(data.error || 'Erro Intervals.icu');
 
     appState.athleteData = data.athlete;
-    appState.workouts = data.workouts || [];
+    appState.workouts = (data.workouts || []).map(w => ({
+      ...w,
+      perceived_exertion: w.perceived_exertion || null,
+      average_heartrate: w.average_heartrate || null,
+      max_heartrate: w.max_heartrate || null,
+      icu_zone_times: w.icu_zone_times || null
+    }));
 
     // Só atualiza FTP do Intervals se não houver FTP manual
     if (!appState.manualFtp) {
@@ -161,6 +167,22 @@ function updateStatsUI() {
   const wTSS = ww.reduce((s, w) => s + (w.icu_training_load || 0), 0);
   document.getElementById('stat-workouts').textContent = ww.length;
   document.getElementById('stat-tss').textContent = `TSS: ${Math.round(wTSS)}`;
+
+  // Novos campos
+  const eftp     = a.eftp     ? `${a.eftp}W`                              : '---';
+  const rampRate = a.rampRate != null ? `${a.rampRate.toFixed(1)}/sem`    : '---';
+  const rampWarn = a.rampRate > 5 ? ' ⚠️' : a.rampRate > 3 ? ' 📈' : '';
+
+  // RPE médio dos últimos 5 treinos com dados
+  const rpeList = (appState.workouts || []).filter(w => w.perceived_exertion).slice(0,5);
+  const rpeAvg  = rpeList.length ? (rpeList.reduce((s,w) => s + w.perceived_exertion, 0) / rpeList.length).toFixed(1) : '---';
+
+  const eEl = document.getElementById('stat-eftp');
+  const rEl = document.getElementById('stat-ramprate');
+  const pEl = document.getElementById('stat-rpe');
+  if (eEl) eEl.textContent = eftp;
+  if (rEl) { rEl.textContent = rampRate + rampWarn; }
+  if (pEl) pEl.textContent = rpeAvg !== '---' ? `${rpeAvg}/10` : '---';
 }
 
 // ── Histórico ─────────────────────────────────────────────
@@ -290,7 +312,7 @@ function updateRecommendationsUI() {
 
   grid.innerHTML = recs.map(rec => `
     <div class="card${rec.isRecomendado ? ' recomendado' : ''}">
-      <div class="card-title">${icons[rec.type] || '🚴'} ${rec.title}</div>
+      <div class="card-title">${icons[rec.type] || '🚴'} ${rec.title}${rec.isFallback ? ' <span class="fallback-badge">⚠️ fallback</span>' : ''}</div>
       <div class="card-description">${rec.description}</div>
       ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
       <div class="card-meta">

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v18 - Dashboard Inteligente</title>
+<title>Treino App v19 - Dashboard Inteligente</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -542,6 +542,33 @@ main {
   display: block;
 }
 
+
+/* Fallback badge */
+.fallback-badge {
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  padding: 2px 7px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  vertical-align: middle;
+  margin-left: 6px;
+  letter-spacing: 0.3px;
+}
+
+/* Tooltip nos stat cards */
+.stat-tooltip {
+  font-size: 10px;
+  cursor: help;
+  opacity: 0.6;
+  margin-left: 4px;
+}
+
+.stat-tooltip:hover {
+  opacity: 1;
+}
+
 footer {
   text-align: center;
   padding: 1.5rem;
@@ -564,7 +591,7 @@ footer {
 <header>
   <div class="header-row1">
     <div class="header-left">
-      <div class="header-title">🚴 Treino App v18</div>
+      <div class="header-title">🚴 Treino App v19</div>
       <div class="last-sync">
         Última análise: <span id="last-sync-time" class="sync-time">—</span>
       </div>
@@ -646,6 +673,27 @@ footer {
       <div class="stat-value" id="stat-workouts">---</div>
       <div class="stat-sub" id="stat-tss">TSS: ---</div>
     </div>
+    <div class="stat-card">
+      <div class="stat-label">eFTP Estimado
+        <span class="stat-tooltip" title="FTP calculado automaticamente pelo Intervals.icu com base nos teus esforços recentes. Compara com o teu FTP manual para validar.">ℹ️</span>
+      </div>
+      <div class="stat-value" id="stat-eftp">---</div>
+      <div class="stat-sub">Intervals.icu</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Ramp Rate
+        <span class="stat-tooltip" title="Ritmo de aumento do CTL por semana. Acima de 5 CTL/semana existe risco de overtraining. Entre 3-5 é ideal para progressão segura.">ℹ️</span>
+      </div>
+      <div class="stat-value" id="stat-ramprate">---</div>
+      <div class="stat-sub">CTL/semana</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">RPE Médio
+        <span class="stat-tooltip" title="Esforço Percebido médio dos últimos 5 treinos (escala 1-10). Valor alto com TSS baixo pode indicar fadiga acumulada não visível nos dados de potência.">ℹ️</span>
+      </div>
+      <div class="stat-value" id="stat-rpe">---</div>
+      <div class="stat-sub">Últimos 5 treinos</div>
+    </div>
   </div>
 
   <div id="analise-box" class="analise-box" style="display:none;">
@@ -680,7 +728,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v18 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v19 — Dashboard Inteligente</p>
   <p style="margin-top:6px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
