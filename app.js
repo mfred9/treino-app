@@ -265,7 +265,7 @@ function updateAnaliseUI() {
 
   if (geral) geral.textContent = analise.analise_geral || '';
   if (rec)   rec.innerHTML =
-    `<strong>💡 Treino recomendado: ${analise.recomendado || '—'}</strong><br>${analise.justificacao_detalhada || ''}`;
+    `<strong>💡 Treino recomendado para hoje: ${analise.recomendado || '—'}</strong><br><br>${analise.justificacao_detalhada || ''}`;
 }
 
 // ── UI Recomendações ──────────────────────────────────────
@@ -292,7 +292,7 @@ function updateRecommendationsUI() {
     <div class="card${rec.isRecomendado ? ' recomendado' : ''}">
       <div class="card-title">${icons[rec.type] || '🚴'} ${rec.title}</div>
       <div class="card-description">${rec.description}</div>
-      ${rec.justificacao ? `<div class="card-justificacao">💬 ${rec.justificacao}</div>` : ''}
+      ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
       <div class="card-meta">
         <div class="meta-item">
           <span class="meta-label">Duração</span>
@@ -390,7 +390,11 @@ async function downloadZWO(workoutId) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${workout.title.replace(/[^a-z0-9]/gi, '_')}.zwo`;
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2,'0');
+    const mm = String(today.getMonth()+1).padStart(2,'0');
+    const datePrefix = `${dd}_${mm}`;
+    a.download = `${datePrefix}_${workout.title.replace(/[^a-z0-9]/gi, '_')}.zwo`;
     document.body.appendChild(a);
     a.click();
     URL.revokeObjectURL(url);
