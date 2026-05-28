@@ -1,8 +1,13 @@
 const CONFIG = {
   athleteId: 'i155206',
   autoAnalyzeHour: 9,
-  uploadSecret: 'treino2026'  // deve coincidir com UPLOAD_SECRET no Netlify
+  uploadSecret: 'treino2026'  // deve coincidir com UPLOAD_SECRET no Netlify/Vercel
 };
+
+// Detectar plataforma automaticamente
+const API_BASE = window.location.hostname.includes('netlify')
+  ? '/.netlify/functions'
+  : '/api';
 
 let appState = {
   lastAnalysis: null,
@@ -101,7 +106,7 @@ async function fetchIntervalsData() {
   try {
     showLoading('A buscar dados do Intervals.icu...');
 
-    const res = await fetch('/.netlify/functions/intervals-data', {
+    const res = await fetch(`${API_BASE}/intervals-data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ athleteId: CONFIG.athleteId })
@@ -208,7 +213,7 @@ async function analyzeAndRecommend() {
       ftp: ftp  // sempre usa o FTP ativo (manual ou Intervals)
     };
 
-    const res = await fetch('/.netlify/functions/generate-recommendations', {
+    const res = await fetch(`${API_BASE}/generate-recommendations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -333,7 +338,7 @@ async function uploadToMyWhoosh(workoutId) {
   status.textContent = '';
 
   try {
-    const res = await fetch('/.netlify/functions/mywhoosh-upload', {
+    const res = await fetch(`${API_BASE}/mywhoosh-upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -369,7 +374,7 @@ async function downloadZWO(workoutId) {
   try {
     showLoading('A gerar ficheiro .zwo...');
 
-    const res = await fetch('/.netlify/functions/generate-zwo', {
+    const res = await fetch(`${API_BASE}/generate-zwo`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
