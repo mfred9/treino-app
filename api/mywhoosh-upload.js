@@ -1,7 +1,8 @@
-const crypto = require('crypto');
-const { parseBody } = require('./_utils');
+import crypto from 'crypto';
 
-module.exports = async function handler(req, res) {
+export const config = { api: { bodyParser: true } };
+
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -10,14 +11,12 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const body = await parseBody(req);
+    const { secret, workout, ftp } = req.body;
 
-    const secret = process.env.UPLOAD_SECRET;
-    if (!secret || body.secret !== secret)
+    if (!process.env.UPLOAD_SECRET || secret !== process.env.UPLOAD_SECRET)
       return res.status(401).json({ error: 'Não autorizado.' });
 
-    const { workout, ftp } = body;
-    if (!workout || !workout.rawIntervals)
+    if (!workout?.rawIntervals)
       return res.status(400).json({ error: 'Dados do treino inválidos.' });
 
     const email    = process.env.MYWHOOSH_EMAIL;
@@ -25,7 +24,6 @@ module.exports = async function handler(req, res) {
     if (!email || !password)
       return res.status(500).json({ error: 'Credenciais MyWhoosh não configuradas.' });
 
-    // Login
     const loginRes = await fetch('https://services.mywhoosh.com/http-service/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -39,7 +37,6 @@ module.exports = async function handler(req, res) {
     const loginData = await loginRes.json();
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message || 'Credenciais inválidas'}`);
 
-    // Converter intervals
     const steps = [];
     let stepId = 1, totalTime = 0;
     for (const interval of workout.rawIntervals) {
@@ -56,7 +53,6 @@ module.exports = async function handler(req, res) {
     }
 
     const workoutName = `${workout.title} — ${workout.duration}min @ FTP${ftp}W`;
-
     const uploadRes = await fetch('https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${loginData.AccessToken}` },
@@ -64,7 +60,7 @@ module.exports = async function handler(req, res) {
         SportsModeType: 0, UserId: loginData.WhooshId,
         WorkoutsData: [{
           Id: Math.floor(Date.now() / 1000), Name: workoutName,
-          Description: `Gerado por Treino App v14 — TSS ~${workout.tss}`,
+          Description: `Gerado por Treino App v15 — TSS ~${workout.tss}`,
           Mode: 'E_Ride', ERGMode: 'E_OFF', FTPMode: 'E_NoFTP',
           IsRecovery: workout.type === 'recovery',
           IsIntervals: ['threshold','vo2max','anaerobic','sprint','overunder','sweetspot'].includes(workout.type),
@@ -83,12 +79,12 @@ module.exports = async function handler(req, res) {
     if (uploadRes.status === 200 || uploadRes.status === 201)
       return res.status(200).json({ success: true, message: `✅ "${workoutName}" enviado para MyWhoosh!` });
 
-    let err = `HTTP ${uploadRes.status}`;
-    try { const d = await uploadRes.json(); err = d.Message || d.message || err; } catch(e) {}
-    throw new Error(`Upload falhou: ${err}`);
+    let errMsg = `HTTP ${uploadRes.status}`;
+    try { const d = await uploadRes.json(); errMsg = d.Message || d.message || errMsg; } catch(e) {}
+    throw new Error(`Upload falhou: ${errMsg}`);
 
   } catch (err) {
     console.error('mywhoosh-upload:', err.message);
     return res.status(500).json({ error: err.message });
   }
-};
+}

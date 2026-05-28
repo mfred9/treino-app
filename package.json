@@ -1,6 +1,7 @@
 {
   "name": "treino-app",
   "version": "1.0.0",
+  "type": "module",
   "description": "Dashboard inteligente de treino de ciclismo",
   "main": "index.html",
   "scripts": {

@@ -1,6 +1,6 @@
-const { parseBody } = require('./_utils');
+export const config = { api: { bodyParser: true } };
 
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -9,12 +9,12 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const { workout, ftp } = await parseBody(req);
+    const { workout, ftp } = req.body;
     return res.status(200).json({ zwoContent: generateZWO(workout, ftp) });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
-};
+}
 
 function generateZWO(workout, ftp) {
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<workout_file>\n`;

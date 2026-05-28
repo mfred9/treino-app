@@ -1,4 +1,4 @@
-const { parseBody } = require('./_utils');
+export const config = { api: { bodyParser: true } };
 
 // ─── Zonas ────────────────────────────────────────────────────────────────────
 const ZONES = {
@@ -399,7 +399,7 @@ async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, api
 }
 
 // ─── Handler principal ────────────────────────────────────────────────────────
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -407,13 +407,7 @@ module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  let parsedBody;
-  try {
-    parsedBody = await parseBody(req);
-    if (!parsedBody) throw new Error('Body vazio');
-  } catch(e) {
-    return res.status(400).json({ error: 'Body inválido: ' + e.message });
-  }
+  const parsedBody = req.body;
 
   const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
   const apiKey = process.env.GOOGLE_API_KEY;
@@ -472,4 +466,4 @@ module.exports = async function handler(req, res) {
     },
     debug: { total: recommendations.length, ftp, duration }
   });
-};
+}

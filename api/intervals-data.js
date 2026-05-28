@@ -1,6 +1,7 @@
-const { parseBody } = require('./_utils');
+// Vercel Function — método oficial body parser
+export const config = { api: { bodyParser: true } };
 
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -9,9 +10,8 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const body      = await parseBody(req);
-    const { athleteId } = body;
-    const apiKey    = process.env.INTERVALS_API_KEY;
+    const { athleteId } = req.body;
+    const apiKey = process.env.INTERVALS_API_KEY;
 
     if (!apiKey) throw new Error('API Key do Intervals.icu não configurada');
 
@@ -35,10 +35,10 @@ module.exports = async function handler(req, res) {
     let atl = athlete.atl || athlete.fatigue || 0;
 
     // 2. Wellness
-    const today     = new Date().toISOString().split('T')[0];
+    const today = new Date().toISOString().split('T')[0];
     const thirtyAgo = new Date();
     thirtyAgo.setDate(thirtyAgo.getDate() - 30);
-    const oldest    = thirtyAgo.toISOString().split('T')[0];
+    const oldest = thirtyAgo.toISOString().split('T')[0];
 
     try {
       const wellnessRes = await fetch(
@@ -47,7 +47,7 @@ module.exports = async function handler(req, res) {
       );
       if (wellnessRes.ok) {
         const wellness = await wellnessRes.json();
-        const recent   = [...wellness].reverse().find(w => w.ctl != null);
+        const recent = [...wellness].reverse().find(w => w.ctl != null);
         if (recent) { ctl = recent.ctl || ctl; atl = recent.atl || atl; }
       }
     } catch(e) {}
@@ -73,7 +73,7 @@ module.exports = async function handler(req, res) {
     });
 
   } catch (err) {
-    console.error('intervals-data error:', err.message);
+    console.error('intervals-data:', err.message);
     return res.status(500).json({ error: err.message });
   }
-};
+}
