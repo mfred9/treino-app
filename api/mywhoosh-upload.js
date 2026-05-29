@@ -52,7 +52,7 @@ export default async function handler(req, res) {
       totalTime += sec;
     }
 
-    const workoutName = `${workout.title} — ${workout.duration}min @ FTP${ftp}W`;
+    const now = new Date(); const dd = String(now.getDate()).padStart(2,'0'); const mm = String(now.getMonth()+1).padStart(2,'0'); const workoutName = `${dd}_${mm}_${workout.title} — ${workout.duration}min @ FTP${ftp}W`;
     const uploadRes = await fetch('https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${loginData.AccessToken}` },

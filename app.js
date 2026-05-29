@@ -467,3 +467,117 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   checkAutoAnalysis();
 });
+
+// ── MyWhoosh Workouts ─────────────────────────────────────────────────────────
+let myWhooshState = { workouts: [], whooshId: null };
+
+async function loadMyWhooshWorkouts() {
+  const btn   = document.getElementById('btn-refresh-mywhoosh');
+  const tbody = document.getElementById('mywhoosh-tbody');
+
+  btn.disabled    = true;
+  btn.textContent = '⏳ A carregar...';
+  tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar treinos do MyWhoosh...</td></tr>';
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-workouts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+
+    myWhooshState.workouts = data.workouts || [];
+    myWhooshState.whooshId = data.whooshId;
+    renderMyWhooshTable();
+
+  } catch(err) {
+    tbody.innerHTML = `<tr><td colspan="2" style="text-align:center;padding:1.5rem;color:#fca5a5">❌ ${err.message}</td></tr>`;
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = '🔄 Actualizar';
+  }
+}
+
+function renderMyWhooshTable() {
+  const tbody    = document.getElementById('mywhoosh-tbody');
+  const workouts = myWhooshState.workouts;
+
+  if (!workouts.length) {
+    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos custom no MyWhoosh</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = workouts.map((w, idx) => `
+    <tr id="mywhoosh-row-${idx}">
+      <td style="color:var(--text-2)">${w.name}</td>
+      <td style="text-align:right">
+        <button class="btn-delete" onclick="confirmDelete(${idx})">🗑️ Eliminar</button>
+      </td>
+    </tr>`).join('');
+}
+
+let pendingDeleteIdx = null;
+
+function confirmDelete(idx) {
+  const workout = myWhooshState.workouts[idx];
+  if (!workout) return;
+
+  pendingDeleteIdx = idx;
+  document.getElementById('modal-workout-name').textContent =
+    `"${workout.name}" será eliminado do MyWhoosh. Esta acção não pode ser revertida.`;
+  document.getElementById('modal-confirm').style.display = 'flex';
+  document.getElementById('modal-btn-confirm').onclick = () => executeDelete(idx);
+}
+
+function closeModal() {
+  document.getElementById('modal-confirm').style.display = 'none';
+  pendingDeleteIdx = null;
+}
+
+async function executeDelete(idx) {
+  closeModal();
+
+  const workout = myWhooshState.workouts[idx];
+  if (!workout) return;
+
+  const row = document.getElementById(`mywhoosh-row-${idx}`);
+  if (row) {
+    row.style.opacity = '0.4';
+    row.querySelector('.btn-delete').disabled = true;
+    row.querySelector('.btn-delete').textContent = '⏳';
+  }
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret:    CONFIG.uploadSecret,
+        workoutId: workout.id || workout.fileName,
+        whooshId:  myWhooshState.whooshId
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro ao eliminar');
+
+    // Remover da lista local
+    myWhooshState.workouts.splice(idx, 1);
+    renderMyWhooshTable();
+    showAlert(`✅ "${workout.name}" eliminado do MyWhoosh.`, 'success');
+
+  } catch(err) {
+    if (row) {
+      row.style.opacity = '1';
+      row.querySelector('.btn-delete').disabled = false;
+      row.querySelector('.btn-delete').textContent = '🗑️ Eliminar';
+    }
+    showAlert('Erro ao eliminar: ' + err.message);
+  }
+}
+
+// Fechar modal ao clicar fora
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'modal-confirm') closeModal();
+});

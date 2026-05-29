@@ -31,8 +31,10 @@ export default async function handler(req, res) {
       if (ride) ftp = ride.ftp;
     }
 
-    let ctl = athlete.ctl || athlete.fitness || 0;
-    let atl = athlete.atl || athlete.fatigue || 0;
+    let ctl      = athlete.ctl || athlete.fitness || 0;
+    let atl      = athlete.atl || athlete.fatigue || 0;
+    let rampRate = null;
+    let eftp     = null;
 
     // 2. Wellness
     const today = new Date().toISOString().split('T')[0];
@@ -48,13 +50,18 @@ export default async function handler(req, res) {
       if (wellnessRes.ok) {
         const wellness = await wellnessRes.json();
         const recent = [...wellness].reverse().find(w => w.ctl != null);
-        if (recent) { ctl = recent.ctl || ctl; atl = recent.atl || atl; }
+        if (recent) {
+          ctl       = recent.ctl       || ctl;
+          atl       = recent.atl       || atl;
+          rampRate  = recent.rampRate  || null;
+          eftp      = recent.eftp      || null;
+        }
       }
     } catch(e) {}
 
     // 3. Actividades
     const workoutsRes = await fetch(
-      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}`,
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,icu_weighted_avg_watts,icu_training_load,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
       { headers: { 'Authorization': authHeader } }
     );
     if (!workoutsRes.ok) throw new Error(`Erro ao buscar treinos: ${workoutsRes.status}`);
@@ -68,7 +75,7 @@ export default async function handler(req, res) {
     }
 
     return res.status(200).json({
-      athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight },
+      athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight, rampRate, eftp },
       workouts: cyclingWorkouts
     });
 

@@ -135,14 +135,17 @@ function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration) {
   const workoutsText = recentWorkouts.slice(0, 5).map(w =>
     `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
     `${w.name || 'Treino'}, ${Math.round((w.moving_time||0)/60)}min, ` +
-    `${Math.round(w.icu_weighted_avg_watts||0)}W, TSS ${Math.round(w.icu_training_load||0)}`
+    `${Math.round(w.icu_weighted_avg_watts||0)}W, TSS ${Math.round(w.icu_training_load||0)}` +
+    `${w.perceived_exertion ? ', RPE ' + w.perceived_exertion : ''}` +
+    `${w.average_heartrate ? ', FC ' + Math.round(w.average_heartrate) + 'bpm' : ''}`
   ).join('\n') || '- Sem dados';
 
   return `És um treinador profissional de ciclismo. Gera exactamente ${tipos.length} treinos indoor.
 
 DADOS DO ATLETA:
-- FTP: ${athleteData.ftp}W
+- FTP: ${athleteData.ftp}W | eFTP Intervals: ${athleteData.eftp ? athleteData.eftp + 'W' : 'n/d'}
 - CTL: ${Math.round(athleteData.ctl||0)} | ATL: ${Math.round(athleteData.atl||0)} | TSB: ${tsb}
+- Ramp Rate: ${athleteData.rampRate != null ? athleteData.rampRate.toFixed(1) + ' CTL/semana' : 'n/d'}${athleteData.rampRate > 5 ? ' ⚠️ carga elevada' : ''}
 ${tsb < -10 ? '- ATLETA FATIGADO: prioriza recuperação' : ''}
 ${tsb > 15  ? '- ATLETA RECUPERADO: pode suportar alta intensidade' : ''}
 
@@ -226,24 +229,24 @@ TREINOS DISPONÍVEIS HOJE: ${tiposDisponiveis.join(', ')}
 TAREFA:
 1. Analisa o estado actual do atleta (CTL, ATL, TSB, padrão dos últimos treinos)
 2. Escolhe o treino mais adequado para HOJE
-3. Justifica detalhadamente a escolha
-4. Dá uma frase curta de contexto para cada um dos outros treinos
+3. Justifica detalhadamente a escolha (mínimo 3 frases — analisa TSB, últimos treinos, e porquê este treino agora)
+4. Para cada treino, escreve uma descrição rica (2-3 frases) que explique: o que trabalha, os benefícios fisiológicos, e quando é ideal fazer
 
 RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 {
   "recomendado": "Sweet Spot",
-  "justificacao_detalhada": "Com TSB de +9 estás bem recuperado mas sem fadiga excessiva. Os últimos 2 treinos foram de endurance (17/05 e 14/05), por isso é boa altura para aumentar ligeiramente a intensidade. O Sweet Spot consolida o FTP sem acumular demasiada fadiga, ideal para o teu objectivo actual.",
+  "justificacao_detalhada": "Com TSB de +9 estás bem recuperado mas sem fadiga excessiva. Os últimos 2 treinos foram de endurance, por isso é boa altura para aumentar a intensidade. O Sweet Spot consolida o FTP sem acumular demasiada fadiga — ideal para o teu objectivo de XCO.",
   "analise_geral": "Forma: Boa. CTL estável a 33, ATL baixa a 24. Bom momento para treino de qualidade.",
   "justificacoes": {
-    "Recovery": "Reserva para após treino muito intenso ou sintomas de fadiga.",
-    "Endurance": "Boa opção se precisares de volume sem stress.",
-    "Tempo": "Alternativa se quiseres trabalhar resistência aeróbica.",
-    "Sweet Spot": "RECOMENDADO — ideal para o teu estado actual.",
-    "Threshold": "Possível mas exigente — guarda para quando tiveres TSB mais alto.",
-    "Over-Under": "Treino duro, melhor deixar para outro dia.",
-    "VO2 Max": "Muito intenso para hoje.",
-    "Anaerobic": "Não adequado com CTL ainda a construir.",
-    "Sprint": "Reserva para fase de pico de forma."
+    "Recovery": "Pedalada suave a 50-60% FTP que acelera a recuperação activa sem stress adicional. Aumenta o fluxo sanguíneo para os músculos, reduz lactato e prepara o corpo para o próximo esforço. Ideal após treinos muito intensos ou quando sentes as pernas pesadas.",
+    "Endurance": "Trabalho aeróbico base a 65-75% FTP que desenvolve a eficiência mitocondrial e a capacidade de queimar gordura. Constrói o motor aeróbico fundamental para XCO sem acumular fadiga significativa. Ideal para dias de volume ou quando o TSB está negativo.",
+    "Tempo": "Esforço sustentado a 76-87% FTP que melhora o limiar aeróbico e a eficiência a ritmos de corrida. Desenvolve a capacidade de manter potências elevadas por longos períodos. Ideal para consolidar a base antes de passar a intensidades de threshold.",
+    "Sweet Spot": "Zona de maior retorno por esforço — 88-94% FTP que eleva o FTP com stress moderado. Combina adaptações aeróbicas e de threshold numa sessão eficiente. Ideal quando tens boa forma e queres progredir sem comprometer a recuperação.",
+    "Threshold": "Trabalho directamente no FTP (95-105%) que eleva o limiar funcional e a tolerância ao lactato. Sessão exigente que requer boa recuperação prévia. Ideal com TSB positivo e pelo menos 48h desde o último treino intenso.",
+    "Over-Under": "Alternância entre threshold e VO2max que treina a capacidade de recuperar a altas intensidades. Simula os esforços explosivos e reacelerações típicos do XCO. Ideal para preparação específica de corrida.",
+    "VO2 Max": "Intervalos curtos e intensos a 108-120% FTP que elevam o consumo máximo de oxigénio. Maior adaptação cardiovascular possível em treino. Requer boa recuperação — ideal com TSB > +10 e 72h desde o último esforço intenso.",
+    "Anaerobic": "Esforços explosivos a 121-150% FTP que desenvolvem a capacidade anaeróbica e a potência de pico. Treina a capacidade de superar subidas rápidas e ataques em corrida. Ideal na fase de pré-competição com forma elevada.",
+    "Sprint": "Sprints máximos acima de 150% FTP que desenvolvem o sistema neuromuscular e a potência explosiva. Melhora o recrutamento de fibras rápidas e a capacidade de sprint final. Ideal em fases de pico de forma com CTL elevado."
   }
 }`;
 }
@@ -366,11 +369,17 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey
       const encontrado = treinos.filter(validateWorkout).find(w => w.tipo === tipo);
       if (encontrado) return sanitize(encontrado, duration);
       console.log(`Fallback individual: ${tipo}`);
-      return sanitize(getFallbackTreino(tipo, duration), duration);
+      const w = sanitize(getFallbackTreino(tipo, duration), duration);
+      w.isFallback = true;
+      return w;
     });
   } catch (err) {
     console.error(`Erro grupo [${tipos.join(', ')}]:`, err.message);
-    return tipos.map(tipo => sanitize(getFallbackTreino(tipo, duration), duration));
+    return tipos.map(tipo => {
+      const w = sanitize(getFallbackTreino(tipo, duration), duration);
+      w.isFallback = true;
+      return w;
+    });
   }
 }
 
@@ -393,7 +402,18 @@ async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, api
       recomendado,
       justificacao_detalhada: `Com TSB de ${tsb > 0 ? '+' : ''}${tsb}, CTL de ${Math.round(athleteData.ctl||0)} e ATL de ${Math.round(athleteData.atl||0)}, o treino de ${recomendado} é o mais adequado para hoje.`,
       analise_geral: `TSB: ${tsb > 0 ? '+' : ''}${tsb} — ${tsb > 10 ? 'Boa forma, bom momento para treino de qualidade.' : tsb < -10 ? 'Alguma fadiga acumulada, privilegia recuperação.' : 'Estado neutro, mantém o plano habitual.'}`,
-      justificacoes: Object.fromEntries(tiposDisponiveis.map(t => [t, t === recomendado ? 'RECOMENDADO para hoje.' : 'Alternativa disponível.']))
+      justificacoes: {
+      'Recovery': 'Pedalada suave a 50-60% FTP que acelera a recuperação activa sem stress adicional. Aumenta o fluxo sanguíneo para os músculos, reduz o lactato acumulado e prepara o corpo para o próximo esforço. Ideal após treinos muito intensos ou quando sentes as pernas pesadas.',
+      'Endurance': 'Trabalho aeróbico base a 65-75% FTP que desenvolve a eficiência mitocondrial e a capacidade de queimar gordura como combustível. Constrói o motor aeróbico fundamental para XCO sem acumular fadiga significativa. Ideal para dias de volume ou quando o TSB está negativo.',
+      'Tempo': 'Esforço sustentado a 76-87% FTP que melhora o limiar aeróbico e a eficiência a ritmos de corrida. Desenvolve a capacidade de manter potências elevadas por longos períodos com fadiga moderada. Ideal para consolidar a base antes de avançar para intensidades de threshold.',
+      'Sweet Spot': 'Zona de maior retorno por esforço — 88-94% FTP que eleva o FTP com stress moderado. Combina adaptações aeróbicas e de threshold numa sessão eficiente com recuperação razoável. Ideal quando tens boa forma e queres progredir sem comprometer os treinos seguintes.',
+      'Threshold': 'Trabalho directamente no FTP (95-105%) que eleva o limiar funcional e a tolerância ao lactato. Sessão exigente que requer boa recuperação prévia — pelo menos 48h desde o último treino intenso. Ideal com TSB positivo para maximizar as adaptações.',
+      'Over-Under': 'Alternância entre threshold e VO2max que treina a capacidade de recuperar a altas intensidades. Simula os esforços explosivos e reacelerações típicos do XCO — sobe forte, recupera em cima do esforço. Ideal para preparação específica de corrida.',
+      'VO2 Max': 'Intervalos curtos e intensos a 108-120% FTP que elevam o consumo máximo de oxigénio e a potência aeróbica máxima. Maior adaptação cardiovascular possível em treino estruturado. Requer boa recuperação — ideal com TSB > +10 e 72h desde o último esforço intenso.',
+      'Anaerobic': 'Esforços explosivos a 121-150% FTP que desenvolvem a capacidade anaeróbica e a potência de pico. Treina a capacidade de superar subidas rápidas e ataques em corrida de XCO. Ideal na fase de pré-competição com forma elevada e CTL estável.',
+      'Sprint': 'Sprints máximos acima de 150% FTP que desenvolvem o sistema neuromuscular e a potência explosiva de curta duração. Melhora o recrutamento de fibras rápidas e a capacidade de sprint final ou arranque. Ideal em fases de pico de forma com CTL elevado.'
+    },
+      isFallback: true
     };
   }
 }
@@ -448,7 +468,10 @@ export default async function handler(req, res) {
   const recommendations = todosTreinos.map((w, i) => {
     const justificacao = analise.justificacoes?.[w.tipo] || '';
     const intervals    = buildIntervals(w, ftp);
-    return toFrontend(w, intervals, ftp, i, justificacao);
+    const rec          = toFrontend(w, intervals, ftp, i, justificacao);
+    // Marcar como fallback se treino ou análise usou fallback
+    if (w.isFallback || analise.isFallback) rec.isFallback = true;
+    return rec;
   });
 
   // Marcar o treino recomendado
