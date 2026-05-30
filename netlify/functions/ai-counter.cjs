@@ -5,9 +5,9 @@ const MODELS = {
   'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',       provider: 'google',   limit: 250  },
   'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',  provider: 'google',   limit: 1000 },
   'llama-4-scout':         { name: 'Groq — Llama 4 Scout',   provider: 'groq',     limit: 1000 },
-  'llama-4-maverick':      { name: 'Groq — Llama 4 Maverick',provider: 'groq',     limit: 1000 },
+  'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',    provider: 'groq',     limit: 1000 },
   'mistral-small-latest':  { name: 'Mistral Small',          provider: 'mistral',  limit: 500  },
-  'llama3.3-70b':          { name: 'Cerebras — Llama 3.3 70B',provider:'cerebras', limit: 9999 }
+  'llama-3.3-70b':          { name: 'Cerebras — Llama 3.3 70B',provider:'cerebras', limit: 9999 }
 };
 
 async function redisCommand(url, token, command) {
