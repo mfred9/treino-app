@@ -251,48 +251,118 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 }`;
 }
 
-// ─── Chamada Gemini com timeout 25s + retry automático ───────────────────────
-async function callGemini(prompt, apiKey, tentativa = 0) {
+// ─── Chamada multi-API com timeout 25s + retry ───────────────────────────────
+async function callAI(prompt, config, tentativa = 0) {
+  const { model, provider, apiKey } = config;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000); // 25s timeout
+  const timer = setTimeout(() => controller.abort(), 25000);
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
+    let res, data, raw;
+
+    if (provider === 'google') {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 8192 }
+          })
+        }
+      );
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) {
+        clearTimeout(timer);
+        await new Promise(r => setTimeout(r, res.status === 429 ? 3000 : 2000));
+        return callAI(prompt, config, tentativa + 1);
+      }
+      if (!res.ok) throw new Error(`Gemini ${res.status}`);
+      data = await res.json();
+      raw  = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+    } else if (provider === 'groq') {
+      res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
         signal: controller.signal,
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json',
-            maxOutputTokens: 8192
-          }
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+          max_tokens: 8192,
+          response_format: { type: 'json_object' }
         })
+      });
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) {
+        clearTimeout(timer);
+        await new Promise(r => setTimeout(r, 3000));
+        return callAI(prompt, config, tentativa + 1);
       }
-    );
+      if (!res.ok) throw new Error(`Groq ${res.status}`);
+      data = await res.json();
+      raw  = data.choices?.[0]?.message?.content || '';
 
-    // Retry em 429 (rate limit) ou 503 (serviço indisponível)
-    if ((res.status === 429 || res.status === 503) && tentativa < 2) {
-      clearTimeout(timer);
-      const espera = res.status === 429 ? 3000 : 2000;
-      console.log(`Gemini ${res.status}, retry ${tentativa + 1}/2 após ${espera/1000}s...`);
-      await new Promise(r => setTimeout(r, espera));
-      return callGemini(prompt, apiKey, tentativa + 1);
+    } else if (provider === 'mistral') {
+      res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+          max_tokens: 8192,
+          response_format: { type: 'json_object' }
+        })
+      });
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) {
+        clearTimeout(timer);
+        await new Promise(r => setTimeout(r, 3000));
+        return callAI(prompt, config, tentativa + 1);
+      }
+      if (!res.ok) throw new Error(`Mistral ${res.status}`);
+      data = await res.json();
+      raw  = data.choices?.[0]?.message?.content || '';
+
+    } else if (provider === 'cerebras') {
+      res = await fetch('https://api.cerebras.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+          max_tokens: 8192,
+          response_format: { type: 'json_object' }
+        })
+      });
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) {
+        clearTimeout(timer);
+        await new Promise(r => setTimeout(r, 3000));
+        return callAI(prompt, config, tentativa + 1);
+      }
+      if (!res.ok) throw new Error(`Cerebras ${res.status}`);
+      data = await res.json();
+      raw  = data.choices?.[0]?.message?.content || '';
+
+    } else {
+      throw new Error(`Provider desconhecido: ${provider}`);
     }
 
-    if (!res.ok) throw new Error(`Gemini ${res.status}`);
-
-    const data  = await res.json();
-    const raw   = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
     return JSON.parse(clean);
 
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Compatibilidade retroactiva
+async function callGemini(prompt, apiKey, tentativa = 0) {
+  return callAI(prompt, { model: 'gemini-2.5-flash', provider: 'google', apiKey }, tentativa);
 }
 
 // ─── Fallback por tipo ────────────────────────────────────────────────────────
@@ -359,10 +429,11 @@ function getFallbackTreino(tipo, duration) {
 }
 
 // ─── Processar grupo de treinos ───────────────────────────────────────────────
-async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey) {
+async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig) {
+  const apiKey = aiConfig.apiKey;
   try {
     const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration);
-    const parsed  = await callGemini(prompt, apiKey);
+    const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
 
     return tipos.map(tipo => {
@@ -384,10 +455,11 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey
 }
 
 // ─── Processar análise (4ª chamada) ──────────────────────────────────────────
-async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, apiKey) {
+async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig) {
+  const apiKey = aiConfig.apiKey;
   try {
     const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis);
-    const parsed = await callGemini(prompt, apiKey);
+    const parsed = await callAI(prompt, aiConfig);
     return parsed;
   } catch (err) {
     console.error('Erro na análise:', err.message);
@@ -435,15 +507,24 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Body inválido' }) };
   }
 
-  const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
-  const apiKey = process.env.GOOGLE_API_KEY;
-  const ftp    = athleteData?.ftp;
+  const { athleteData, recentWorkouts, duration = 60, model = 'gemini-2.5-flash', provider = 'google' } = parsedBody;
+  const ftp = athleteData?.ftp;
 
   if (!ftp || ftp < 100 || ftp > 500)
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'FTP inválido. Introduz o teu FTP no campo acima.' }) };
 
+  const API_KEYS = {
+    google:   process.env.GOOGLE_API_KEY,
+    groq:     process.env.GROQ_API_KEY,
+    mistral:  process.env.MISTRAL_API_KEY,
+    cerebras: process.env.CEREBRAS_API_KEY
+  };
+  const apiKey = API_KEYS[provider];
+
   if (!apiKey)
-    return { statusCode: 500, headers, body: JSON.stringify({ error: 'Google API Key não configurada no Netlify.' }) };
+    return { statusCode: 500, headers, body: JSON.stringify({ error: `API Key para ${provider} não configurada no servidor.` }) };
+
+  const aiConfig = { model, provider, apiKey };
 
   const grupos = [
     ['Recovery', 'Endurance', 'Tempo'],
@@ -455,8 +536,8 @@ exports.handler = async (event) => {
 
   // Fase 1: Grupo 1 + Grupo 2 em paralelo
   const [g1, g2] = await Promise.all([
-    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, apiKey),
-    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, apiKey)
+    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, aiConfig),
+    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, aiConfig)
   ]);
 
   // Delay de 2s antes da fase 2 (evitar rate limit 429)
@@ -464,8 +545,8 @@ exports.handler = async (event) => {
 
   // Fase 2: Grupo 3 + Análise em paralelo
   const [g3, analise] = await Promise.all([
-    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, apiKey),
-    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, apiKey)
+    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, aiConfig),
+    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, aiConfig)
   ]);
 
   const todosTreinos = [...g1, ...g2, ...g3];

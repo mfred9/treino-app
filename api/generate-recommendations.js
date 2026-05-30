@@ -1,5 +1,44 @@
 export const config = { api: { bodyParser: true } };
 
+// ─── Chamada multi-API ────────────────────────────────────────────────────────
+async function callAI(prompt, cfg, tentativa = 0) {
+  const { model, provider, apiKey } = cfg;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    let res, raw;
+    const fetchOpts = (url, body, extraHeaders = {}) => ({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
+      signal: controller.signal,
+      body: JSON.stringify(body)
+    });
+
+    if (provider === 'google') {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        fetchOpts(null, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
+      );
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) { clearTimeout(timer); await new Promise(r => setTimeout(r, 3000)); return callAI(prompt, cfg, tentativa+1); }
+      if (!res.ok) throw new Error(`Gemini ${res.status}`);
+      const d = await res.json();
+      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else {
+      const endpoints = { groq: 'https://api.groq.com/openai/v1/chat/completions', mistral: 'https://api.mistral.ai/v1/chat/completions', cerebras: 'https://api.cerebras.ai/v1/chat/completions' };
+      res = await fetch(endpoints[provider], fetchOpts(null,
+        { model, messages: [{ role: 'user', content: prompt }], temperature: 0.2, max_tokens: 8192, response_format: { type: 'json_object' } },
+        { 'Authorization': `Bearer ${apiKey}` }
+      ));
+      if ((res.status === 429 || res.status === 503) && tentativa < 2) { clearTimeout(timer); await new Promise(r => setTimeout(r, 3000)); return callAI(prompt, cfg, tentativa+1); }
+      if (!res.ok) throw new Error(`${provider} ${res.status}`);
+      const d = await res.json();
+      raw = d.choices?.[0]?.message?.content || '';
+    }
+    const clean = raw.replace(/```json/g,'').replace(/```/g,'').trim();
+    return JSON.parse(clean);
+  } finally { clearTimeout(timer); }
+}
+
 // ─── Zonas ────────────────────────────────────────────────────────────────────
 const ZONES = {
   z1_recovery:  { min: 50,  max: 60  },
@@ -359,10 +398,11 @@ function getFallbackTreino(tipo, duration) {
 }
 
 // ─── Processar grupo de treinos ───────────────────────────────────────────────
-async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey) {
+async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig) {
+  const apiKey = aiConfig?.apiKey;
   try {
     const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration);
-    const parsed  = await callGemini(prompt, apiKey);
+    const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
 
     return tipos.map(tipo => {
@@ -384,10 +424,11 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, apiKey
 }
 
 // ─── Processar análise (4ª chamada) ──────────────────────────────────────────
-async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, apiKey) {
+async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig) {
+  const apiKey = aiConfig?.apiKey;
   try {
     const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis);
-    const parsed = await callGemini(prompt, apiKey);
+    const parsed = await callAI(prompt, aiConfig);
     return parsed;
   } catch (err) {
     console.error('Erro na análise:', err.message);
@@ -430,14 +471,16 @@ export default async function handler(req, res) {
   const parsedBody = req.body;
 
   const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
-  const apiKey = process.env.GOOGLE_API_KEY;
+  const API_KEYS = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, mistral: process.env.MISTRAL_API_KEY, cerebras: process.env.CEREBRAS_API_KEY };
+  const apiKey = API_KEYS[provider];
   const ftp    = athleteData?.ftp;
+  const aiConfig = { model, provider, apiKey };
 
   if (!ftp || ftp < 100 || ftp > 500)
     return res.status(400).json({ error: 'FTP inválido. Introduz o teu FTP no campo acima.' });
 
   if (!apiKey)
-    return res.status(500).json({ error: 'Google API Key não configurada.' });
+    return res.status(500).json({ error: `API Key para ${provider} não configurada.` });
 
   const grupos = [
     ['Recovery', 'Endurance', 'Tempo'],
@@ -449,8 +492,8 @@ export default async function handler(req, res) {
 
   // Fase 1: Grupo 1 + Grupo 2 em paralelo
   const [g1, g2] = await Promise.all([
-    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, apiKey),
-    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, apiKey)
+    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, aiConfig),
+    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, aiConfig)
   ]);
 
   // Delay de 2s antes da fase 2 (evitar rate limit 429)
@@ -458,8 +501,8 @@ export default async function handler(req, res) {
 
   // Fase 2: Grupo 3 + Análise em paralelo
   const [g3, analise] = await Promise.all([
-    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, apiKey),
-    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, apiKey)
+    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, aiConfig),
+    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, aiConfig)
   ]);
 
   const todosTreinos = [...g1, ...g2, ...g3];
