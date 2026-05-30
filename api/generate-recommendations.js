@@ -469,11 +469,13 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   const parsedBody = req.body;
+  if (!parsedBody) return res.status(400).json({ error: 'Body inválido' });
 
-  const { athleteData, recentWorkouts, duration = 60 } = parsedBody;
+  const { athleteData, recentWorkouts, duration = 60, model = 'gemini-2.5-flash', provider = 'google' } = parsedBody;
+  const ftp = athleteData?.ftp;
+
   const API_KEYS = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, mistral: process.env.MISTRAL_API_KEY, cerebras: process.env.CEREBRAS_API_KEY };
   const apiKey = API_KEYS[provider];
-  const ftp    = athleteData?.ftp;
   const aiConfig = { model, provider, apiKey };
 
   if (!ftp || ftp < 100 || ftp > 500)
