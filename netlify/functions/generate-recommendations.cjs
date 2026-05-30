@@ -291,7 +291,7 @@ async function callAI(prompt, config, tentativa = 0) {
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
-          max_tokens: 8192
+          max_completion_tokens: 4096
         })
       });
       if ((res.status === 429 || res.status === 503) && tentativa < 2) {
@@ -312,7 +312,7 @@ async function callAI(prompt, config, tentativa = 0) {
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
-          max_tokens: 8192
+          max_completion_tokens: 4096
         })
       });
       if ((res.status === 429 || res.status === 503) && tentativa < 2) {
@@ -333,7 +333,7 @@ async function callAI(prompt, config, tentativa = 0) {
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
-          max_tokens: 8192
+          max_completion_tokens: 4096
         })
       });
       if ((res.status === 429 || res.status === 503) && tentativa < 2) {

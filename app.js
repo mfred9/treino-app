@@ -10,14 +10,14 @@ const MODELS_INFO = {
   'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000 },
   'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',     provider: 'groq',     limit: 1000 },
   'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: 500  },
-  'llama-3.3-70b':         { name: 'Cerebras — Llama 3.3 70B',provider: 'cerebras', limit: 9999 }
+  'gpt-oss-120b':          { name: 'Cerebras — GPT-OSS 120B',  provider: 'cerebras', limit: 9999 }
 };
 
 // API seleccionada — persiste no localStorage
 let selectedModel    = localStorage.getItem('selectedModel')    || 'gemini-2.5-flash';
 // Migrar modelos antigos
 if (['llama-4-scout','llama-4-maverick','llama3.3-70b'].includes(selectedModel)) {
-  const migration = {'llama-4-scout':'meta-llama/llama-4-scout-17b-16e-instruct','llama-4-maverick':'openai/gpt-oss-120b','llama3.3-70b':'llama-3.3-70b'};
+  const migration = {'llama-4-scout':'meta-llama/llama-4-scout-17b-16e-instruct','llama-4-maverick':'openai/gpt-oss-120b','llama3.3-70b':'gpt-oss-120b','llama-3.3-70b':'gpt-oss-120b'};
   selectedModel = migration[selectedModel] || 'gemini-2.5-flash';
   localStorage.setItem('selectedModel', selectedModel);
 }
