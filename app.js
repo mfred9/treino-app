@@ -4,6 +4,19 @@ const CONFIG = {
   uploadSecret: 'treino2026'
 };
 
+const MODELS_INFO = {
+  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250  },
+  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000 },
+  'llama-4-scout':         { name: 'Groq — Llama 4 Scout',    provider: 'groq',     limit: 1000 },
+  'llama-4-maverick':      { name: 'Groq — Llama 4 Maverick', provider: 'groq',     limit: 1000 },
+  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: 500  },
+  'llama3.3-70b':          { name: 'Cerebras — Llama 3.3 70B',provider: 'cerebras', limit: 9999 }
+};
+
+// API seleccionada — persiste no localStorage
+let selectedModel    = localStorage.getItem('selectedModel')    || 'gemini-2.5-flash';
+let selectedProvider = localStorage.getItem('selectedProvider') || 'google';
+
 // Detectar plataforma automaticamente
 const API_BASE = window.location.hostname.includes('netlify')
   ? '/.netlify/functions'
@@ -18,6 +31,79 @@ let appState = {
   manualFtp: null,
   selectedDuration: 60
 };
+
+
+// ── API Dashboard ─────────────────────────────────────────────────────────────
+async function loadApiCounters() {
+  try {
+    const res  = await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get' })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    updateApiDashboard(data.counters, data.redisAvailable);
+  } catch(e) {
+    console.log('Contador API indisponível:', e.message);
+  }
+}
+
+async function incrementApiCounter(model) {
+  try {
+    await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'increment', model })
+    });
+    // Recarregar contadores
+    await loadApiCounters();
+  } catch(e) {
+    console.log('Erro ao incrementar contador:', e.message);
+  }
+}
+
+function updateApiDashboard(counters, redisAvailable) {
+  if (!counters) return;
+
+  const model    = selectedModel;
+  const info     = MODELS_INFO[model];
+  const count    = counters[model] || 0;
+  const limit    = info?.limit || 250;
+  const pct      = limit >= 9999 ? 0 : Math.min((count / limit) * 100, 100);
+
+  const nameEl  = document.getElementById('api-counter-name');
+  const barEl   = document.getElementById('api-counter-bar');
+  const valEl   = document.getElementById('api-counter-val');
+  const statEl  = document.getElementById('api-redis-status');
+
+  if (nameEl) nameEl.textContent = info?.name || model;
+  if (barEl) {
+    barEl.style.width = pct + '%';
+    barEl.className   = 'api-counter-bar' + (pct > 85 ? ' danger' : pct > 60 ? ' warn' : '');
+  }
+  if (valEl) valEl.textContent = limit >= 9999 ? `${count} req` : `${count} / ${limit}`;
+  if (statEl) statEl.textContent = redisAvailable ? '🟢 Redis' : '🟡 local';
+}
+
+function initApiSelector() {
+  const sel = document.getElementById('api-select');
+  if (!sel) return;
+
+  // Restaurar selecção guardada
+  const savedVal = `${selectedModel}|${selectedProvider}`;
+  if ([...sel.options].some(o => o.value === savedVal)) sel.value = savedVal;
+
+  sel.addEventListener('change', () => {
+    const [model, provider] = sel.value.split('|');
+    selectedModel    = model;
+    selectedProvider = provider;
+    localStorage.setItem('selectedModel',    model);
+    localStorage.setItem('selectedProvider', provider);
+    loadApiCounters();
+  });
+}
 
 // ── Estado ────────────────────────────────────────────────────────────────────
 function loadState() {
@@ -317,7 +403,9 @@ async function analyzeAndRecommend() {
       body: JSON.stringify({
         athleteData:    { ...(appState.athleteData||{}), ftp },
         recentWorkouts: (appState.workouts||[]).slice(0,14),
-        duration
+        duration,
+        model:    selectedModel,
+        provider: selectedProvider
       })
     });
     const data = await res.json();
@@ -329,6 +417,8 @@ async function analyzeAndRecommend() {
     appState.lastAnalysis    = new Date().toISOString();
 
     saveState();
+    // Incrementar contador (4 pedidos por análise)
+    await incrementApiCounter(selectedModel);
     updateAnaliseUI();
     updateRecommendationsUI();
     updateLastSyncUI();
@@ -458,6 +548,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     appState.selectedDuration = parseInt(e.target.value);
     saveState();
   });
+
+  // API selector e contadores
+  initApiSelector();
+  loadApiCounters();
 
   // Botão analisar
   document.getElementById('btn-analyze').addEventListener('click', analyzeAndRecommend);

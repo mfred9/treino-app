@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v21 - Dashboard Inteligente</title>
+<title>Treino App v22 - Dashboard Inteligente</title>
 <style>
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -382,6 +382,85 @@ tbody tr:hover td { background: rgba(255,255,255,0.02); }
 /* ── FOOTER ── */
 
 /* Tabela MyWhoosh */
+
+/* ── API Dashboard ── */
+.api-bar {
+  background: rgba(255,255,255,0.02);
+  border-bottom: 0.5px solid var(--border);
+  padding: 8px 20px;
+}
+.api-bar-inner {
+  max-width: 1400px; margin: 0 auto;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.api-label {
+  font-size: 9px; color: var(--text-3);
+  text-transform: uppercase; letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+select#api-select {
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12px; font-weight: 500;
+  padding: 5px 24px 5px 10px;
+  outline: none; cursor: pointer;
+  font-family: inherit;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.3)' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+}
+select#api-select option { background: #1a1a24; }
+
+.api-counters {
+  display: flex; align-items: center; gap: 16px;
+  flex: 1; flex-wrap: wrap;
+}
+.api-counter-item {
+  display: flex; align-items: center; gap: 8px;
+  min-width: 180px; flex: 1; max-width: 280px;
+}
+.api-counter-label {
+  font-size: 10px; color: var(--text-3);
+  white-space: nowrap;
+}
+.api-counter-bar-wrap {
+  flex: 1; height: 4px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 2px; overflow: hidden;
+}
+.api-counter-bar {
+  height: 100%; border-radius: 2px;
+  background: var(--amber);
+  transition: width 0.4s ease;
+}
+.api-counter-bar.warn  { background: #f97316; }
+.api-counter-bar.danger{ background: #ef4444; }
+.api-counter-val {
+  font-size: 10px; color: var(--text-2);
+  font-weight: 500; white-space: nowrap; min-width: 50px;
+}
+.api-redis-status {
+  font-size: 9px; color: var(--text-4);
+  white-space: nowrap;
+}
+
+/* Tabela de modelos */
+.models-table-wrap {
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  margin-top: 8px;
+}
+.models-table-title {
+  font-size: 12px; font-weight: 500;
+  color: var(--text-2);
+  padding: 14px 16px 0;
+}
+
 .mywhoosh-section { margin-top: 24px; }
 
 .mywhoosh-header {
@@ -479,7 +558,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">🚴 Treino App v21</div>
+      <div class="header-title">🚴 Treino App v22</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
     <div class="header-controls">
@@ -504,6 +583,31 @@ footer {
     <div class="avatar">FM</div>
   </div>
 </header>
+
+
+<div class="api-bar">
+  <div class="api-bar-inner">
+    <span class="api-label">API</span>
+    <select id="api-select">
+      <option value="gemini-2.5-flash|google">Gemini 2.5 Flash</option>
+      <option value="gemini-2.5-flash-lite|google">Gemini 2.5 Flash-Lite</option>
+      <option value="llama-4-scout|groq">Groq — Llama 4 Scout</option>
+      <option value="llama-4-maverick|groq">Groq — Llama 4 Maverick</option>
+      <option value="mistral-small-latest|mistral">Mistral Small</option>
+      <option value="llama3.3-70b|cerebras">Cerebras — Llama 3.3 70B</option>
+    </select>
+    <div class="api-counters" id="api-counters">
+      <div class="api-counter-item" id="api-counter-selected">
+        <span class="api-counter-label" id="api-counter-name">Gemini 2.5 Flash</span>
+        <div class="api-counter-bar-wrap">
+          <div class="api-counter-bar" id="api-counter-bar" style="width:0%"></div>
+        </div>
+        <span class="api-counter-val" id="api-counter-val">0 / 250</span>
+      </div>
+    </div>
+    <span class="api-redis-status" id="api-redis-status"></span>
+  </div>
+</div>
 
 <main>
   <div id="alert-container"></div>
@@ -616,10 +720,72 @@ footer {
     </div>
   </div>
 
+
+  <div style="margin-top:32px;">
+    <div class="section-label">Modelos de IA disponíveis</div>
+    <div class="models-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Modelo</th>
+            <th>Provider</th>
+            <th>Limite diário</th>
+            <th>Velocidade</th>
+            <th>Qualidade para ciclismo</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash</td>
+            <td style="color:var(--text-2)">Google</td>
+            <td>250 req/dia</td>
+            <td>⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐⭐</td>
+          </tr>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash-Lite</td>
+            <td style="color:var(--text-2)">Google</td>
+            <td>1.000 req/dia</td>
+            <td>⚡⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐</td>
+          </tr>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Groq — Llama 4 Scout</td>
+            <td style="color:var(--text-2)">Groq</td>
+            <td>1.000 req/dia</td>
+            <td>⚡⚡⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐</td>
+          </tr>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Groq — Llama 4 Maverick</td>
+            <td style="color:var(--text-2)">Groq</td>
+            <td>1.000 req/dia</td>
+            <td>⚡⚡⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐⭐</td>
+          </tr>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Mistral Small</td>
+            <td style="color:var(--text-2)">Mistral</td>
+            <td>500 req/dia</td>
+            <td>⚡⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐</td>
+          </tr>
+          <tr>
+            <td style="color:var(--amber);font-weight:500">Cerebras — Llama 3.3 70B</td>
+            <td style="color:var(--text-2)">Cerebras</td>
+            <td>Sem limite fixo</td>
+            <td>⚡⚡⚡⚡⚡</td>
+            <td>⭐⭐⭐⭐⭐</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
 </main>
 
 <footer>
-  <p>🚴 Treino App v21 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v22 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
