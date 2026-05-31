@@ -168,8 +168,46 @@ function toFrontend(workout, intervals, ftp, index, justificacao = '') {
   };
 }
 
+// ─── Formatar dados de sono/recuperacao para o prompt ─────────────────────────
+function formatWellnessForPrompt(w) {
+  if (!w) return '';
+  const lines = [];
+
+  if (w.sleepSecs) {
+    const h = Math.floor(w.sleepSecs / 3600);
+    const m = Math.floor((w.sleepSecs % 3600) / 60);
+    const sc = w.sleepScore   ? ' (score ' + w.sleepScore + '/100)'   : '';
+    const sq = w.sleepQuality ? ' qualidade ' + w.sleepQuality + '/5' : '';
+    lines.push('- Sono: ' + h + 'h' + m + 'min' + sc + sq);
+  } else if (w.sleepScore) {
+    lines.push('- Score sono: ' + w.sleepScore + '/100');
+  }
+  if (w.hrv)            lines.push('- HRV: ' + w.hrv + 'ms' + (w.hrvSDNN ? ' (SDNN ' + w.hrvSDNN + 'ms)' : ''));
+  if (w.restingHR)      lines.push('- FC repouso: ' + w.restingHR + 'bpm');
+  if (w.spO2)           lines.push('- SpO2: ' + w.spO2 + '%');
+  if (w.physicalEnergy) lines.push('- Energia fisica: ' + w.physicalEnergy + '/10');
+  if (w.mentalEnergy)   lines.push('- Energia mental: ' + w.mentalEnergy + '/10');
+  if (w.mood)           lines.push('- Humor: ' + w.mood + '/10');
+  if (w.motivation)     lines.push('- Motivacao: ' + w.motivation + '/10');
+
+  if (!lines.length) return '';
+
+  const alerts = [];
+  if (w.sleepSecs      && w.sleepSecs < 21600)  alerts.push('sono insuficiente (<6h)');
+  if (w.sleepScore     && w.sleepScore < 60)     alerts.push('qualidade de sono ma');
+  if (w.hrv            && w.hrv < 40)            alerts.push('HRV baixo (stress elevado)');
+  if (w.restingHR      && w.restingHR > 60)      alerts.push('FC repouso elevada');
+  if (w.physicalEnergy && w.physicalEnergy <= 4) alerts.push('energia fisica muito baixa');
+  if (w.motivation     && w.motivation <= 3)     alerts.push('motivacao muito baixa');
+
+  let result = '\n\nESTADO DE RECUPERACAO (' + (w.date || 'hoje') + '):\n';
+  result += lines.join('\n');
+  if (alerts.length) result += '\n- ALERTAS: ' + alerts.join(', ') + ' -> treino mais leve';
+  return result;
+}
+
 // ─── Prompt treinos (grupo de 3) ─────────────────────────────────────────────
-function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration) {
+function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
   const workoutsText = recentWorkouts.slice(0, 5).map(w =>
     `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
@@ -189,7 +227,7 @@ ${tsb < -10 ? '- ATLETA FATIGADO: prioriza recuperação' : ''}
 ${tsb > 15  ? '- ATLETA RECUPERADO: pode suportar alta intensidade' : ''}
 
 ÚLTIMOS TREINOS:
-${workoutsText}
+${workoutsText}${formatWellnessForPrompt(wellnessData)}
 
 TIPOS A GERAR (exactamente estes ${tipos.length}): ${tipos.join(', ')}
 
@@ -244,7 +282,7 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 }
 
 // ─── Prompt análise (4ª chamada) ─────────────────────────────────────────────
-function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis) {
+function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
   const workoutsText = recentWorkouts.slice(0, 7).map(w =>
     `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
@@ -261,7 +299,7 @@ DADOS DO ATLETA:
 - TSB (forma): ${tsb} ${tsb > 10 ? '(bem recuperado)' : tsb < -10 ? '(fatigado)' : '(neutro)'}
 
 HISTÓRICO RECENTE:
-${workoutsText}
+${workoutsText}${formatWellnessForPrompt(wellnessData)}
 
 TREINOS DISPONÍVEIS HOJE: ${tiposDisponiveis.join(', ')}
 
@@ -398,10 +436,10 @@ function getFallbackTreino(tipo, duration) {
 }
 
 // ─── Processar grupo de treinos ───────────────────────────────────────────────
-async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig) {
+async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig, wellnessData = null) {
   const apiKey = aiConfig?.apiKey;
   try {
-    const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration);
+    const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData);
     const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
 
@@ -424,10 +462,10 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConf
 }
 
 // ─── Processar análise (4ª chamada) ──────────────────────────────────────────
-async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig) {
+async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig, wellnessData = null) {
   const apiKey = aiConfig?.apiKey;
   try {
-    const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis);
+    const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData);
     const parsed = await callAI(prompt, aiConfig);
     return parsed;
   } catch (err) {
@@ -471,7 +509,7 @@ export default async function handler(req, res) {
   const parsedBody = req.body;
   if (!parsedBody) return res.status(400).json({ error: 'Body inválido' });
 
-  const { athleteData, recentWorkouts, duration = 60, model = 'gemini-2.5-flash', provider = 'google' } = parsedBody;
+  const { athleteData, recentWorkouts, duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null } = parsedBody;
   const ftp = athleteData?.ftp;
 
   const API_KEYS = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, mistral: process.env.MISTRAL_API_KEY, cerebras: process.env.CEREBRAS_API_KEY };
@@ -494,8 +532,8 @@ export default async function handler(req, res) {
 
   // Fase 1: Grupo 1 + Grupo 2 em paralelo
   const [g1, g2] = await Promise.all([
-    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, aiConfig),
-    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, aiConfig)
+    processGrupo(grupos[0], athleteData, recentWorkouts || [], duration, aiConfig, wellnessData),
+    processGrupo(grupos[1], athleteData, recentWorkouts || [], duration, aiConfig, wellnessData)
   ]);
 
   // Delay de 2s antes da fase 2 (evitar rate limit 429)
@@ -503,8 +541,8 @@ export default async function handler(req, res) {
 
   // Fase 2: Grupo 3 + Análise em paralelo
   const [g3, analise] = await Promise.all([
-    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, aiConfig),
-    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, aiConfig)
+    processGrupo(grupos[2], athleteData, recentWorkouts || [], duration, aiConfig, wellnessData),
+    processAnalise(athleteData, recentWorkouts || [], todosOsTipos, aiConfig, wellnessData)
   ]);
 
   const todosTreinos = [...g1, ...g2, ...g3];

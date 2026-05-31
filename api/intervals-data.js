@@ -74,9 +74,53 @@ export default async function handler(req, res) {
       if (maxNP > 0) ftp = Math.round(maxNP * 0.95);
     }
 
+
+    // 4. Buscar wellness dos últimos 2 dias (sono, HRV, energia)
+    let wellnessData = null;
+    try {
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 2);
+      const wellnessOldest = yesterday.toISOString().split('T')[0];
+
+      const wRes = await fetch(
+        `https://intervals.icu/api/v1/athlete/${athleteId}/wellness?oldest=${wellnessOldest}&newest=${today}`,
+        { headers: { 'Authorization': authHeader } }
+      );
+
+      if (wRes.ok) {
+        const wList = await wRes.json();
+        // Pegar registo mais recente com dados
+        const recent = [...wList].reverse().find(w =>
+          w.sleepSecs || w.sleepScore || w.hrv || w.restingHR ||
+          w.mentalEnergy || w.physicalEnergy || w.spO2
+        );
+        if (recent) {
+          wellnessData = {
+            date:           recent.id,
+            sleepSecs:      recent.sleepSecs      || null,
+            sleepScore:     recent.sleepScore     || null,
+            sleepQuality:   recent.sleepQuality   || null,
+            hrv:            recent.hrv            || null,
+            hrvSDNN:        recent.hrvSDNN        || null,
+            restingHR:      recent.restingHR      || null,
+            mentalEnergy:   recent.mentalEnergy   || null,
+            physicalEnergy: recent.physicalEnergy || null,
+            mood:           recent.mood           || null,
+            motivation:     recent.motivation     || null,
+            spO2:           recent.spO2           || null
+          };
+          console.log('Wellness data found:', wellnessData.date,
+            Object.entries(wellnessData).filter(([k,v]) => v && k !== 'date').map(([k]) => k));
+        }
+      }
+    } catch(e) {
+      console.log('Wellness sono não disponível:', e.message);
+    }
+
     return res.status(200).json({
       athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight, rampRate, eftp },
-      workouts: cyclingWorkouts
+      workouts: cyclingWorkouts,
+      wellnessData: wellnessData
     });
 
   } catch (err) {
