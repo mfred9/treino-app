@@ -124,17 +124,34 @@ exports.handler = async (event) => {
     const loginData = await loginRes.json();
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message || 'Credenciais inválidas'}`);
 
-    const token   = loginData.AccessToken;
+    const token    = loginData.AccessToken;
     const whooshId = loginData.WhooshId;
 
+    console.log('Login OK — WhooshId:', whooshId);
+    console.log('Token preview:', token ? token.substring(0,20) + '...' : 'null');
+
     // 2. Buscar URL do ZIP de treinos
-    const listRes = await fetch(
-      `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`,
+    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`;
+    console.log('A buscar lista de treinos:', listUrl);
+
+    const listRes = await fetch(listUrl,
       { headers: { 'Authorization': `Bearer ${token}` } }
     );
 
-    if (!listRes.ok) throw new Error(`Erro ao listar treinos: HTTP ${listRes.status}`);
-    const listData = await listRes.json();
+    console.log('Resposta listagem — status:', listRes.status);
+
+    // Ler resposta completa para debug
+    const listText = await listRes.text();
+    console.log('Resposta listagem — body:', listText.substring(0, 500));
+
+    if (!listRes.ok) throw new Error(`Erro ao listar treinos: HTTP ${listRes.status} — ${listText.substring(0,200)}`);
+
+    let listData;
+    try {
+      listData = JSON.parse(listText);
+    } catch(e) {
+      throw new Error(`Resposta inválida do MyWhoosh: ${listText.substring(0,200)}`);
+    }
 
     const zipUrl      = listData?.data?.workoutZipUrl;
     const workoutCount = listData?.data?.workoutCount || 0;

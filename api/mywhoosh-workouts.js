@@ -88,12 +88,26 @@ export default async function handler(req, res) {
     const token    = loginData.AccessToken;
     const whooshId = loginData.WhooshId;
 
-    const listRes  = await fetch(
-      `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`,
-      { headers: { 'Authorization': `Bearer ${token}` } }
-    );
-    if (!listRes.ok) throw new Error(`Erro ao listar: ${listRes.status}`);
-    const listData = await listRes.json();
+    console.log('Login OK — WhooshId:', whooshId);
+    console.log('Token preview:', token ? token.substring(0,20) + '...' : 'null');
+
+    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`;
+    console.log('A buscar lista:', listUrl);
+
+    const listRes = await fetch(listUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+
+    console.log('Resposta status:', listRes.status);
+    const listText = await listRes.text();
+    console.log('Resposta body:', listText.substring(0, 500));
+
+    if (!listRes.ok) throw new Error(`Erro ao listar: HTTP ${listRes.status} — ${listText.substring(0,200)}`);
+
+    let listData;
+    try {
+      listData = JSON.parse(listText);
+    } catch(e) {
+      throw new Error(`Resposta inválida: ${listText.substring(0,200)}`);
+    }
 
     const zipUrl       = listData?.data?.workoutZipUrl;
     const workoutCount = listData?.data?.workoutCount || 0;

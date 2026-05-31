@@ -67,7 +67,8 @@ export default async function handler(req, res) {
     if (!workoutsRes.ok) throw new Error(`Erro ao buscar treinos: ${workoutsRes.status}`);
     const workouts = await workoutsRes.json();
 
-    const cyclingWorkouts = workouts.filter(w => w.type === 'Ride' || w.type === 'VirtualRide');
+    const BIKE_TYPES = ['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','Velomobile'];
+    const cyclingWorkouts = workouts.filter(w => BIKE_TYPES.includes(w.type));
 
     if (!ftp && cyclingWorkouts.length > 0) {
       const maxNP = Math.max(...cyclingWorkouts.map(w => w.icu_weighted_avg_watts || 0));

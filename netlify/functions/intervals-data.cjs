@@ -103,9 +103,8 @@ exports.handler = async (event) => {
     const workouts = await workoutsRes.json();
 
     // Filtrar ciclismo (incluir VirtualRide)
-    const cyclingWorkouts = workouts.filter(w =>
-      w.type === 'Ride' || w.type === 'VirtualRide'
-    );
+    const BIKE_TYPES = ['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','Velomobile'];
+    const cyclingWorkouts = workouts.filter(w => BIKE_TYPES.includes(w.type));
 
     // 4. Se FTP ainda null, estimar dos treinos
     if (!ftp && cyclingWorkouts.length > 0) {
