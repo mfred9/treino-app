@@ -34,6 +34,7 @@ let appState = {
   workouts: [],
   recommendations: [],
   analise: null,
+  wellnessData: null,
   manualFtp: null,
   selectedDuration: 60
 };
@@ -203,8 +204,9 @@ async function fetchIntervalsData() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Erro Intervals.icu');
 
-    appState.athleteData = data.athlete;
-    appState.workouts    = (data.workouts || []).map(w => ({
+    appState.athleteData   = data.athlete;
+    appState.wellnessData  = data.wellnessData || null;
+    appState.workouts      = (data.workouts || []).map(w => ({
       ...w,
       perceived_exertion: w.perceived_exertion || null,
       average_heartrate:  w.average_heartrate  || null,
@@ -410,8 +412,9 @@ async function analyzeAndRecommend() {
         athleteData:    { ...(appState.athleteData||{}), ftp },
         recentWorkouts: (appState.workouts||[]).slice(0,14),
         duration,
-        model:    selectedModel,
-        provider: selectedProvider
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  appState.wellnessData || null
       })
     });
     const data = await res.json();
