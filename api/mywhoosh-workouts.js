@@ -91,7 +91,7 @@ export default async function handler(req, res) {
     console.log('Login OK — WhooshId:', whooshId);
     console.log('Token preview:', token ? token.substring(0,20) + '...' : 'null');
 
-    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`;
+    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}?sportsModeType=0`;
     console.log('A buscar lista:', listUrl);
 
     const listRes = await fetch(listUrl, { headers: { 'Authorization': `Bearer ${token}` } });

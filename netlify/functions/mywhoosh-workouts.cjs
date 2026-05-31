@@ -131,7 +131,7 @@ exports.handler = async (event) => {
     console.log('Token preview:', token ? token.substring(0,20) + '...' : 'null');
 
     // 2. Buscar URL do ZIP de treinos
-    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}`;
+    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}?sportsModeType=0`;
     console.log('A buscar lista de treinos:', listUrl);
 
     const listRes = await fetch(listUrl,

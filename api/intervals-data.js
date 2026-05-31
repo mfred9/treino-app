@@ -69,6 +69,10 @@ export default async function handler(req, res) {
 
     const BIKE_TYPES = ['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','Velomobile'];
     const cyclingWorkouts = workouts.filter(w => BIKE_TYPES.includes(w.type));
+    // Log para debug dos tipos
+    const allTypes = [...new Set(workouts.map(w => w.type))];
+    console.log('Todos os tipos de actividade encontrados:', allTypes);
+    console.log('Total actividades:', workouts.length, '| Ciclismo:', cyclingWorkouts.length);
 
     if (!ftp && cyclingWorkouts.length > 0) {
       const maxNP = Math.max(...cyclingWorkouts.map(w => w.icu_weighted_avg_watts || 0));

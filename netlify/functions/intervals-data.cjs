@@ -67,7 +67,7 @@ exports.handler = async (event) => {
     // 2. Buscar wellness recente para CTL/ATL mais fiável
     const today = new Date().toISOString().split('T')[0];
     const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 60);
     const oldest = thirtyDaysAgo.toISOString().split('T')[0];
 
     try {
@@ -105,6 +105,10 @@ exports.handler = async (event) => {
     // Filtrar ciclismo (incluir VirtualRide)
     const BIKE_TYPES = ['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','Velomobile'];
     const cyclingWorkouts = workouts.filter(w => BIKE_TYPES.includes(w.type));
+    // Log para debug dos tipos
+    const allTypes = [...new Set(workouts.map(w => w.type))];
+    console.log('Todos os tipos de actividade encontrados:', allTypes);
+    console.log('Total actividades:', workouts.length, '| Ciclismo:', cyclingWorkouts.length);
 
     // 4. Se FTP ainda null, estimar dos treinos
     if (!ftp && cyclingWorkouts.length > 0) {
