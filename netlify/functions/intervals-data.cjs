@@ -103,12 +103,8 @@ exports.handler = async (event) => {
     const workouts = await workoutsRes.json();
 
     // Filtrar ciclismo (incluir VirtualRide)
-    const BIKE_TYPES = ['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','Velomobile'];
-    const cyclingWorkouts = workouts.filter(w => BIKE_TYPES.includes(w.type));
-    // Log para debug dos tipos
-    const allTypes = [...new Set(workouts.map(w => w.type))];
-    console.log('Todos os tipos de actividade encontrados:', allTypes);
-    console.log('Total actividades:', workouts.length, '| Ciclismo:', cyclingWorkouts.length);
+    const cyclingWorkouts = workouts; // sem filtro — mostrar todas as actividades
+    console.log('Total actividades:', workouts.length);
 
     // 4. Se FTP ainda null, estimar dos treinos
     if (!ftp && cyclingWorkouts.length > 0) {

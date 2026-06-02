@@ -40,11 +40,17 @@ exports.handler = async (event) => {
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message}`);
 
     // Delete
+        // Delete via workout-builder
     const delRes = await fetch(
-      `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}/${workoutId}`,
+      `https://coaching.mywhoosh.com/api/v2/workout-builder/my-workouts/${workoutId}`,
       {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${loginData.AccessToken}` }
+        headers: {
+          'Authorization': `Bearer \${loginData.AccessToken}`,
+          'Content-Type': 'application/json',
+          'Origin': 'https://workout.mywhoosh.com',
+          'Referer': 'https://workout.mywhoosh.com/'
+        }
       }
     );
 

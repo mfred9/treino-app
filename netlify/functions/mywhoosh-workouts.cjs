@@ -128,50 +128,47 @@ exports.handler = async (event) => {
     const whooshId = loginData.WhooshId;
 
     console.log('Login OK — WhooshId:', whooshId);
-    console.log('Token preview:', token ? token.substring(0,20) + '...' : 'null');
 
-    // 2. Buscar URL do ZIP de treinos
-    const listUrl = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}?sportsModeType=0`;
-    console.log('A buscar lista de treinos:', listUrl);
-
-    const listRes = await fetch(listUrl,
-      { headers: { 'Authorization': `Bearer ${token}` } }
+    // 2. Buscar treinos custom via endpoint correcto
+    const listRes = await fetch(
+      'https://coaching.mywhoosh.com/api/v2/workout-builder/my-workouts',
+      {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Origin': 'https://workout.mywhoosh.com',
+          'Referer': 'https://workout.mywhoosh.com/'
+        }
+      }
     );
 
-    console.log('Resposta listagem — status:', listRes.status);
-
-    // Ler resposta completa para debug
+    console.log('Resposta my-workouts — status:', listRes.status);
     const listText = await listRes.text();
-    console.log('Resposta listagem — body:', listText.substring(0, 500));
+    console.log('Resposta my-workouts — body preview:', listText.substring(0, 500));
 
-    if (!listRes.ok) throw new Error(`Erro ao listar treinos: HTTP ${listRes.status} — ${listText.substring(0,200)}`);
+    if (!listRes.ok) throw new Error(`Erro ao listar: HTTP ${listRes.status} — ${listText.substring(0,200)}`);
 
     let listData;
     try {
       listData = JSON.parse(listText);
     } catch(e) {
-      throw new Error(`Resposta inválida do MyWhoosh: ${listText.substring(0,200)}`);
+      throw new Error(`Resposta invalida: ${listText.substring(0,200)}`);
     }
 
-    const zipUrl      = listData?.data?.workoutZipUrl;
-    const workoutCount = listData?.data?.workoutCount || 0;
+    console.log('listData keys:', Object.keys(listData || {}));
 
-    if (!zipUrl || workoutCount === 0) {
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({ workouts: [], whooshId })
-      };
-    }
+    // Extrair lista de treinos — pode estar em data, workouts, items, etc.
+    const workoutsList = listData.data || listData.workouts || listData.items || listData || [];
+    const arr = Array.isArray(workoutsList) ? workoutsList : [];
 
-    // 3. Descarregar e parsear ZIP
-    const zipBuffer = await downloadBuffer(zipUrl);
-    const files     = parseZip(zipBuffer);
+    console.log('Total treinos encontrados:', arr.length);
 
-    const workouts = files
-      .filter(f => !f.fileName.endsWith('/'))
-      .map(f => {
-        const id   = extractWorkoutId(f.content, f.fileName);
+    const workouts = arr.map(w => ({
+      id:       w.id || w._id || w.Id || null,
+      name:     w.name || w.Name || w.title || w.Title || 'Treino sem nome',
+      duration: w.time || w.Time || w.duration || null,
+      tss:      w.tss || w.TSS || null
+    })).filter(w => w.name);
         const name = extractWorkoutName(f.content, f.fileName);
         return { id, name, fileName: f.fileName };
       })

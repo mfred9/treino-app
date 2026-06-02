@@ -29,9 +29,18 @@ export default async function handler(req, res) {
     const loginData = await loginRes.json();
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message}`);
 
+        // Delete via workout-builder
     const delRes = await fetch(
-      `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${whooshId}/${workoutId}`,
-      { method: 'DELETE', headers: { 'Authorization': `Bearer ${loginData.AccessToken}` } }
+      `https://coaching.mywhoosh.com/api/v2/workout-builder/my-workouts/${workoutId}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer \${loginData.AccessToken}`,
+          'Content-Type': 'application/json',
+          'Origin': 'https://workout.mywhoosh.com',
+          'Referer': 'https://workout.mywhoosh.com/'
+        }
+      }
     );
     if (!delRes.ok) throw new Error(`Erro ao eliminar: ${delRes.status}`);
     const delData = await delRes.json();
