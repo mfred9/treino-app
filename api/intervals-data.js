@@ -61,7 +61,7 @@ export default async function handler(req, res) {
 
     // 3. Actividades
     const workoutsRes = await fetch(
-      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,icu_weighted_avg_watts,icu_training_load,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
       { headers: { 'Authorization': authHeader } }
     );
     if (!workoutsRes.ok) throw new Error(`Erro ao buscar treinos: ${workoutsRes.status}`);

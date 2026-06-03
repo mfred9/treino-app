@@ -374,64 +374,70 @@ async function callGemini(prompt, apiKey, tentativa = 0) {
 
 // ─── Fallback por tipo ────────────────────────────────────────────────────────
 function getFallbackTreino(tipo, duration) {
-  function makeBlocos(zona, warmup, numBlocos, descanso) {
-    const workTime      = duration - warmup - 5; // 5 = cooldown fixo
-    const totalDescanso = descanso * (numBlocos - 1); // descanso só ENTRE blocos
+  // warmup fixo 10min (intensos) ou 7min (suaves), cooldown fixo 5min
+  const warmupMap = {
+    'Recovery': 7, 'Endurance': 7, 'Tempo': 8, 'Sweet Spot': 8,
+    'Threshold': 10, 'Over-Under': 10, 'VO2 Max': 10, 'Anaerobic': 10, 'Sprint': 10
+  };
+  const warmup   = warmupMap[tipo] || 8;
+  const cooldown = 5;
+  const workTime = duration - warmup - cooldown; // tempo disponível para trabalho
+
+  function makeBlocos(zona, numBlocos, descanso) {
+    // descanso só ENTRE blocos (numBlocos - 1 descansos)
+    const totalDescanso = descanso * (numBlocos - 1);
     const totalWork     = workTime - totalDescanso;
-    // Garantir blocos de no máximo 20min
-    let numFinal = numBlocos;
-    let blockSize = Math.floor(totalWork / numFinal);
-    // Se blockSize > 20, aumentar número de blocos
-    while (blockSize > 20 && numFinal < 20) {
-      numFinal++;
-      blockSize = Math.floor(totalWork / numFinal);
-    }
-    blockSize = Math.min(blockSize, 20);
-    const remainder = totalWork - blockSize * numFinal;
-    // Verificação final: soma deve fechar exatamente
-    const blocos = Array.from({ length: numFinal }, (_, i) => ({
+    if (totalWork <= 0) return [{ duracao: workTime, zona, descanso: 0 }];
+    const blockSize  = Math.min(Math.floor(totalWork / numBlocos), 20);
+    const remainder  = totalWork - blockSize * numBlocos;
+    const blocos = Array.from({ length: numBlocos }, (_, i) => ({
       duracao: i === 0 ? blockSize + remainder : blockSize,
       zona,
-      descanso: i < numFinal - 1 ? descanso : 0
+      descanso: i < numBlocos - 1 ? descanso : 0
     }));
-    // Double-check
-    const soma = warmup + blocos.reduce((s,b) => s + b.duracao + b.descanso, 0) + 5;
-    if (soma !== duration) {
-      // Ajuste fino no primeiro bloco
+    // Verificação: soma deve fechar exactamente
+    const soma = warmup + blocos.reduce((s, b) => s + b.duracao + b.descanso, 0) + cooldown;
+    if (soma !== duration && blocos.length > 0) {
       blocos[0].duracao += (duration - soma);
     }
     return blocos;
   }
 
   if (tipo === 'Over-Under') {
-    const warmup   = 10;
-    const workTime = duration - warmup - 5;
-    const pairs    = Math.floor(workTime / 10);
-    const blocos   = [];
+    // Alternar z5_threshold e z7_vo2max em pares de 4+3min com 3min descanso
+    const pairWork    = 4 + 3; // trabalho por par
+    const pairRest    = 3;     // descanso após par (excepto último)
+    const pairTotal   = pairWork + pairRest;
+    const pairs       = Math.max(1, Math.floor(workTime / pairTotal));
+    const blocos      = [];
     for (let i = 0; i < pairs; i++) {
       blocos.push({ duracao: 4, zona: 'z5_threshold', descanso: 0 });
       blocos.push({ duracao: 3, zona: 'z7_vo2max',    descanso: i < pairs - 1 ? 3 : 0 });
     }
-    return { tipo, aquecimento: warmup, arrefecimento: 5, duracao_total: duration, blocos };
+    // Fechar duração
+    const soma = warmup + blocos.reduce((s, b) => s + b.duracao + b.descanso, 0) + cooldown;
+    if (soma !== duration && blocos.length > 0) blocos[0].duracao += (duration - soma);
+    return { tipo, aquecimento: warmup, arrefecimento: cooldown, duracao_total: duration, blocos };
   }
 
-  const cfg = {
-    'Recovery':   { warmup: 7,  zona: 'z1_recovery',  num: 3, desc: 0 },
-    'Endurance':  { warmup: 7,  zona: 'z2_endurance', num: 3, desc: 0 },
-    'Tempo':      { warmup: 8,  zona: 'z3_tempo',     num: 3, desc: 2 },
-    'Sweet Spot': { warmup: 8,  zona: 'z4_sweetspot', num: 3, desc: 2 },
-    'Threshold':  { warmup: 10, zona: 'z5_threshold', num: 4, desc: 3 },
-    'VO2 Max':    { warmup: 10, zona: 'z7_vo2max',    num: 5, desc: 3 },
-    'Anaerobic':  { warmup: 10, zona: 'z8_anaerobic', num: 6, desc: 3 },
-    'Sprint':     { warmup: 10, zona: 'z9_sprint',    num: 8, desc: 2 },
-  }[tipo] || { warmup: 8, zona: 'z2_endurance', num: 3, desc: 1 };
+  const cfgMap = {
+    'Recovery':   { zona: 'z1_recovery',  num: 3, desc: 0 },
+    'Endurance':  { zona: 'z2_endurance', num: 3, desc: 0 },
+    'Tempo':      { zona: 'z3_tempo',     num: 3, desc: 2 },
+    'Sweet Spot': { zona: 'z4_sweetspot', num: 3, desc: 2 },
+    'Threshold':  { zona: 'z5_threshold', num: 4, desc: 3 },
+    'VO2 Max':    { zona: 'z7_vo2max',    num: 5, desc: 3 },
+    'Anaerobic':  { zona: 'z8_anaerobic', num: 6, desc: 3 },
+    'Sprint':     { zona: 'z9_sprint',    num: 8, desc: 2 }
+  };
+  const cfg = cfgMap[tipo] || cfgMap['Endurance'];
 
   return {
     tipo,
-    aquecimento: cfg.warmup,
-    arrefecimento: 5,
+    aquecimento:  warmup,
+    arrefecimento: cooldown,
     duracao_total: duration,
-    blocos: makeBlocos(cfg.zona, cfg.warmup, cfg.num, cfg.desc)
+    blocos: makeBlocos(cfg.zona, cfg.num, cfg.desc)
   };
 }
 
