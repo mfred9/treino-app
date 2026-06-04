@@ -581,7 +581,7 @@ async function loadMyWhooshWorkouts() {
 
   btn.disabled    = true;
   btn.textContent = '⏳ A carregar...';
-  tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar treinos do MyWhoosh...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar treinos do MyWhoosh...</td></tr>';
 
   try {
     const res  = await fetch(`${API_BASE}/mywhoosh-workouts`, {
@@ -597,7 +597,7 @@ async function loadMyWhooshWorkouts() {
     renderMyWhooshTable();
 
   } catch(err) {
-    tbody.innerHTML = `<tr><td colspan="2" style="text-align:center;padding:1.5rem;color:#fca5a5">❌ ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:1.5rem;color:#fca5a5">❌ ${err.message}</td></tr>`;
   } finally {
     btn.disabled    = false;
     btn.textContent = '🔄 Actualizar';
@@ -609,17 +609,23 @@ function renderMyWhooshTable() {
   const workouts = myWhooshState.workouts;
 
   if (!workouts.length) {
-    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos custom no MyWhoosh</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos custom no MyWhoosh</td></tr>';
     return;
   }
 
-  tbody.innerHTML = workouts.map((w, idx) => `
+  tbody.innerHTML = workouts.map((w, idx) => {
+    const durStr = w.duration ? formatDuration(w.duration) : '—';
+    const tssStr = w.tss ? Math.round(w.tss) : '—';
+    return `
     <tr id="mywhoosh-row-${idx}">
       <td style="color:var(--text-2)">${w.name}</td>
+      <td style="text-align:center;color:var(--text-2)">${durStr}</td>
+      <td style="text-align:center;color:var(--text-2)">${tssStr}</td>
       <td style="text-align:right">
         <button class="btn-delete" onclick="confirmDelete(${idx})">🗑️ Eliminar</button>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 
 let pendingDeleteIdx = null;

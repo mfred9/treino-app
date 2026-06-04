@@ -35,7 +35,7 @@ export default async function handler(req, res) {
       {
         method: 'DELETE',
         headers: {
-          'Authorization': `Bearer \${loginData.AccessToken}`,
+          'Authorization': `Bearer ${loginData.AccessToken}`,
           'Content-Type': 'application/json',
           'Origin': 'https://workout.mywhoosh.com',
           'Referer': 'https://workout.mywhoosh.com/'

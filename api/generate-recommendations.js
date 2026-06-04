@@ -17,18 +17,19 @@ async function callAI(prompt, cfg, tentativa = 0) {
     if (provider === 'google') {
       res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        fetchOpts(null, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
+        fetchOpts(null, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
       );
       if ((res.status === 429 || res.status === 503) && tentativa < 2) { clearTimeout(timer); await new Promise(r => setTimeout(r, 3000)); return callAI(prompt, cfg, tentativa+1); }
       if (!res.ok) throw new Error(`Gemini ${res.status}`);
       const d = await res.json();
       raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
     } else {
+      const isGroq = provider === 'groq';
       const endpoints = { groq: 'https://api.groq.com/openai/v1/chat/completions', mistral: 'https://api.mistral.ai/v1/chat/completions', cerebras: 'https://api.cerebras.ai/v1/chat/completions' };
-      res = await fetch(endpoints[provider], fetchOpts(null,
-        { model, messages: [{ role: 'user', content: prompt }], temperature: 0.2, max_tokens: 8192, response_format: { type: 'json_object' } },
-        { 'Authorization': `Bearer ${apiKey}` }
-      ));
+      const body = { model, messages: [{ role: 'user', content: prompt }], temperature: 0.7 };
+      if (isGroq) { body.max_completion_tokens = 8192; }
+      else        { body.max_tokens = 8192; body.response_format = { type: 'json_object' }; }
+      res = await fetch(endpoints[provider], fetchOpts(null, body, { 'Authorization': `Bearer ${apiKey}` }));
       if ((res.status === 429 || res.status === 503) && tentativa < 2) { clearTimeout(timer); await new Promise(r => setTimeout(r, 3000)); return callAI(prompt, cfg, tentativa+1); }
       if (!res.ok) throw new Error(`${provider} ${res.status}`);
       const d = await res.json();
@@ -61,29 +62,79 @@ function getZonePower(zona) {
   return z ? randomBetween(z.min, z.max) : 60;
 }
 
-// ─── Validação e sanitização ──────────────────────────────────────────────────
+// ─── Validação ────────────────────────────────────────────────────────────────
+// aquecimento pode ser number (legado) ou array de degraus [{duracao, zona}]
 function validateWorkout(w) {
   if (!w || typeof w.tipo !== 'string') return false;
   if (typeof w.duracao_total !== 'number') return false;
-  if (typeof w.aquecimento !== 'number') return false;
-  if (typeof w.arrefecimento !== 'number') return false;
+  // aquecimento: number ou array
+  if (typeof w.aquecimento !== 'number' && !Array.isArray(w.aquecimento)) return false;
+  if (typeof w.arrefecimento !== 'number' && !Array.isArray(w.arrefecimento)) return false;
   if (!Array.isArray(w.blocos) || w.blocos.length === 0) return false;
   for (const b of w.blocos) {
     if (typeof b.duracao !== 'number') return false;
     if (!ZONES[b.zona]) return false;
     if (b.descanso !== undefined && typeof b.descanso !== 'number') return false;
   }
+  // validar degraus de aquecimento se for array
+  if (Array.isArray(w.aquecimento)) {
+    for (const s of w.aquecimento) {
+      if (typeof s.duracao !== 'number' || !ZONES[s.zona]) return false;
+    }
+  }
   return true;
 }
 
+function warmupDuration(w) {
+  if (typeof w.aquecimento === 'number') return w.aquecimento;
+  if (Array.isArray(w.aquecimento)) return w.aquecimento.reduce((s, x) => s + (x.duracao || 0), 0);
+  return 0;
+}
+
+function cooldownDuration(w) {
+  if (typeof w.arrefecimento === 'number') return w.arrefecimento;
+  if (Array.isArray(w.arrefecimento)) return w.arrefecimento.reduce((s, x) => s + (x.duracao || 0), 0);
+  return 5;
+}
+
 function calcTotal(w) {
-  return w.aquecimento + w.blocos.reduce((s, b) => s + b.duracao + (b.descanso || 0), 0) + w.arrefecimento;
+  return warmupDuration(w) + w.blocos.reduce((s, b) => s + b.duracao + (b.descanso || 0), 0) + cooldownDuration(w);
 }
 
 function sanitize(w, targetDuration) {
   const s = JSON.parse(JSON.stringify(w));
-  s.aquecimento   = Math.min(Math.max(s.aquecimento || 8, 5), 10);
-  s.arrefecimento = 5;
+
+  // Normalizar aquecimento: se array, validar zonas; se number, converter para degraus padrão
+  if (Array.isArray(s.aquecimento)) {
+    s.aquecimento = s.aquecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
+    if (s.aquecimento.length === 0) s.aquecimento = [{ duracao: 8, zona: 'z2_endurance' }];
+    // limitar total aquecimento a 5-12min
+    const total = s.aquecimento.reduce((sum, x) => sum + x.duracao, 0);
+    if (total < 5) s.aquecimento[s.aquecimento.length - 1].duracao += (5 - total);
+    if (total > 12) {
+      const factor = 12 / total;
+      s.aquecimento = s.aquecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * factor)) }));
+    }
+  } else {
+    const dur = Math.min(Math.max(s.aquecimento || 8, 5), 10);
+    // converter number em degraus simples
+    s.aquecimento = buildDefaultWarmupSteps(dur, s.tipo);
+  }
+
+  // Normalizar arrefecimento: se array, manter; se number, converter
+  if (Array.isArray(s.arrefecimento)) {
+    s.arrefecimento = s.arrefecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
+    if (s.arrefecimento.length === 0) s.arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
+    const total = s.arrefecimento.reduce((sum, x) => sum + x.duracao, 0);
+    if (total < 3) s.arrefecimento[s.arrefecimento.length - 1].duracao += (3 - total);
+    if (total > 8) {
+      const factor = 8 / total;
+      s.arrefecimento = s.arrefecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * factor)) }));
+    }
+  } else {
+    s.arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
+  }
+
   s.blocos = s.blocos
     .filter(b => ZONES[b.zona])
     .map(b => ({
@@ -107,10 +158,47 @@ function sanitize(w, targetDuration) {
   return s;
 }
 
+// Gerar degraus de aquecimento padrão quando a IA não devolveu array
+function buildDefaultWarmupSteps(totalMin, tipo) {
+  const isIntense = ['Threshold','Over-Under','VO2 Max','Anaerobic','Sprint'].includes(tipo);
+  if (totalMin <= 5) return [{ duracao: totalMin, zona: 'z2_endurance' }];
+  if (totalMin <= 7) return [
+    { duracao: Math.floor(totalMin / 2), zona: 'z1_recovery' },
+    { duracao: Math.ceil(totalMin / 2),  zona: 'z2_endurance' }
+  ];
+  // 8-12min: 3 degraus progressivos
+  const s1 = Math.round(totalMin * 0.35);
+  const s2 = Math.round(totalMin * 0.35);
+  const s3 = totalMin - s1 - s2;
+  if (isIntense) {
+    return [
+      { duracao: s1, zona: 'z1_recovery' },
+      { duracao: s2, zona: 'z2_endurance' },
+      { duracao: s3, zona: 'z3_tempo' }
+    ];
+  }
+  return [
+    { duracao: s1, zona: 'z1_recovery' },
+    { duracao: s2, zona: 'z2_endurance' },
+    { duracao: s3, zona: 'z2_endurance' }
+  ];
+}
+
 // ─── Build intervals ──────────────────────────────────────────────────────────
 function buildIntervals(workout, ftp) {
   const intervals = [];
-  intervals.push({ tipo: 'warmup', duracao: workout.aquecimento, ftp: 70, power: Math.round(ftp * 0.70) });
+
+  // Aquecimento progressivo (array de degraus)
+  const warmupSteps = Array.isArray(workout.aquecimento)
+    ? workout.aquecimento
+    : buildDefaultWarmupSteps(workout.aquecimento || 8, workout.tipo);
+
+  warmupSteps.forEach((step, i) => {
+    const ftpPct = getZonePower(step.zona);
+    intervals.push({ tipo: 'warmup', duracao: step.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), step: i + 1 });
+  });
+
+  // Blocos principais
   workout.blocos.forEach(b => {
     const ftpPct = getZonePower(b.zona);
     intervals.push({ tipo: 'work', duracao: b.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), zona: b.zona });
@@ -118,7 +206,17 @@ function buildIntervals(workout, ftp) {
       intervals.push({ tipo: 'recovery', duracao: b.descanso, ftp: 55, power: Math.round(ftp * 0.55) });
     }
   });
-  intervals.push({ tipo: 'cooldown', duracao: workout.arrefecimento, ftp: 45, power: Math.round(ftp * 0.45) });
+
+  // Arrefecimento (pode ser array ou número)
+  const cooldownSteps = Array.isArray(workout.arrefecimento)
+    ? workout.arrefecimento
+    : [{ duracao: workout.arrefecimento || 5, zona: 'z1_recovery' }];
+
+  cooldownSteps.forEach((step, i) => {
+    const ftpPct = getZonePower(step.zona);
+    intervals.push({ tipo: 'cooldown', duracao: step.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), step: i + 1 });
+  });
+
   return intervals;
 }
 
@@ -127,12 +225,22 @@ function calcTSS(intervals) {
 }
 
 function buildDescription(workout, intervals) {
-  const warmup   = intervals.find(i => i.tipo === 'warmup');
-  const works    = intervals.filter(i => i.tipo === 'work');
-  const cooldown = intervals.find(i => i.tipo === 'cooldown');
-  const desc0    = workout.blocos[0]?.descanso;
+  const warmupIntervals  = intervals.filter(i => i.tipo === 'warmup');
+  const works            = intervals.filter(i => i.tipo === 'work');
+  const cooldownIntervals = intervals.filter(i => i.tipo === 'cooldown');
+  const desc0 = workout.blocos[0]?.descanso;
+
   let d = '';
-  if (warmup)   d += `<strong>Aquecimento:</strong> ${warmup.duracao}min @ ${warmup.ftp}% FTP<br>`;
+
+  // Aquecimento progressivo
+  if (warmupIntervals.length === 1) {
+    d += `<strong>Aquecimento:</strong> ${warmupIntervals[0].duracao}min @ ${warmupIntervals[0].ftp}% FTP<br>`;
+  } else if (warmupIntervals.length > 1) {
+    const steps = warmupIntervals.map(s => `${s.duracao}min @ ${s.ftp}% FTP`).join(' → ');
+    d += `<strong>Aquecimento:</strong> ${steps}<br>`;
+  }
+
+  // Principal
   if (works.length === 1) {
     d += `<strong>Principal:</strong> ${works[0].duracao}min @ ${works[0].ftp}% FTP<br>`;
   } else if (desc0 && desc0 > 0) {
@@ -140,7 +248,15 @@ function buildDescription(workout, intervals) {
   } else {
     d += `<strong>Principal:</strong> ${works.length}x ${works[0].duracao}min @ ${works[0].ftp}% FTP<br>`;
   }
-  if (cooldown) d += `<strong>Retorno:</strong> ${cooldown.duracao}min @ ${cooldown.ftp}% FTP`;
+
+  // Arrefecimento
+  if (cooldownIntervals.length === 1) {
+    d += `<strong>Retorno:</strong> ${cooldownIntervals[0].duracao}min @ ${cooldownIntervals[0].ftp}% FTP`;
+  } else if (cooldownIntervals.length > 1) {
+    const steps = cooldownIntervals.map(s => `${s.duracao}min @ ${s.ftp}% FTP`).join(' → ');
+    d += `<strong>Retorno:</strong> ${steps}`;
+  }
+
   return d;
 }
 
@@ -217,14 +333,81 @@ function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellne
     `${w.average_heartrate ? ', FC ' + Math.round(w.average_heartrate) + 'bpm' : ''}`
   ).join('\n') || '- Sem dados';
 
-  return `És um treinador profissional de ciclismo. Gera exactamente ${tipos.length} treinos indoor.
+  const tiposGuia = {
+    'Recovery': {
+      personalidade: 'Pedalada completamente suave e contínua, sem qualquer esforço. Cadência alta (95+rpm), sem variação de intensidade. É descanso activo, não treino.',
+      estrutura: 'Um único bloco longo contínuo a z1_recovery. Sem intervalos, sem variação. Aquecimento e arrefecimento também a z1.',
+      aquecimento_nota: 'Aquecimento muito suave em z1_recovery, 3-5min. Directo e simples.',
+      blocos_guia: '1 bloco único de z1_recovery que preenche quase todo o tempo (menos aquecimento+arrefecimento). Descanso: 0.',
+    },
+    'Endurance': {
+      personalidade: 'Base aeróbica de longo prazo. Estável e constante a Z2. Pode ter variações subtis de intensidade dentro da zona para evitar monotonia, mas sem esforços acima de Z2.',
+      estrutura: '2-3 blocos longos a z2_endurance, podendo variar entre 65% e 75% FTP. Transições suaves.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2, 2-3 degraus, total 7-8min.',
+      blocos_guia: '2-3 blocos de z2_endurance, 12-18min cada, descanso 0-1min.',
+    },
+    'Tempo': {
+      personalidade: 'Esforço sustentado "comfortably hard". Sensação de pressão constante sem nunca entrar em lactato. Blocos longos e estáveis a Z3.',
+      estrutura: 'Blocos médios-longos a z3_tempo com descanso curto. Potência estável e consistente.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, 3 degraus, total 8-10min.',
+      blocos_guia: '3-4 blocos de z3_tempo, 8-12min cada, descanso 1-2min.',
+    },
+    'Sweet Spot': {
+      personalidade: 'A zona de maior eficiência — alta intensidade com fadiga moderada. Pode ter variações entre 88% e 94% para simular ritmo de corrida XCO. Blocos que "mordem" mas são sustentáveis.',
+      estrutura: 'Blocos médios a z4_sweetspot com potência que sobe ligeiramente ao longo da sessão (ex: 88% → 91% → 94%). Descanso curto.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, 3 degraus, total 8-10min.',
+      blocos_guia: '3-5 blocos de z4_sweetspot, 8-15min cada (pode aumentar ou diminuir ao longo). Descanso 1-2min.',
+    },
+    'Threshold': {
+      personalidade: 'Trabalho directamente no limite do lactato. Blocos que exigem concentração total. Pode incluir progressão de potência dentro dos blocos (começar a 95% e terminar a 105%) para simular fadiga acumulada de corrida.',
+      estrutura: 'Blocos fortes a z5_threshold com boa recuperação entre eles. Potência precisa, sem desvios.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, 3-4 degraus, total 10min.',
+      blocos_guia: '3-5 blocos de z5_threshold, 6-12min cada. Descanso 2-3min.',
+    },
+    'Over-Under': {
+      personalidade: 'Treino de resistência ao lactato — alternar abaixo e acima do threshold para treinar a capacidade de recuperar em movimento. Simula acelerações e reacelerações do XCO.',
+      estrutura: 'Alternância rigorosa entre z5_threshold (under) e z7_vo2max (over) em blocos curtos e iguais. Ex: 3min threshold + 2min VO2max repetido.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, 3-4 degraus, total 10min.',
+      blocos_guia: 'Pares alternados: z5_threshold 2-4min depois z7_vo2max 1-3min, repetidos 4-8x. Descanso 0 DENTRO do par, 2-3min ENTRE pares.',
+    },
+    'VO2 Max': {
+      personalidade: 'Intervalos que elevam o consumo de oxigénio ao máximo. Muito intenso mas curto. Sensação de "não consigo respirar mais". Completo entre repetições.',
+      estrutura: 'Intervalos curtos e muito intensos a z7_vo2max com recuperação completa. Tempo de trabalho = tempo de recuperação ou mais.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, 3-4 degraus mais 1-2 activações curtas a z7 (30seg), total 10-12min.',
+      blocos_guia: '5-8 blocos de z7_vo2max, 2-5min cada. Descanso 2-3min entre blocos.',
+    },
+    'Anaerobic': {
+      personalidade: 'Potência explosiva acima do VO2max. Curto, intenso, recuperação relativamente curta para acumular stress metabólico. Simula as subidas explosivas do XCO.',
+      estrutura: 'Muitos intervalos curtos a z8_anaerobic com recuperação moderada. Pode incluir variação de comprimento (alguns 1min, alguns 2min).',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, com 2-3 activações a z8 de 15-20seg no final. Total 10-12min.',
+      blocos_guia: '6-12 blocos de z8_anaerobic, 1-3min cada, descanso 2-3min. Pode variar duração dos blocos.',
+    },
+    'Sprint': {
+      personalidade: 'Sprints neuromusculares máximos. Muito curtos, máxima potência possível. Recuperação longa para manter qualidade do sprint. Cada sprint deve ser dado ao máximo.',
+      estrutura: 'Sprints curtos a z9_sprint com recuperação muito mais longa que o sprint. Qualidade > quantidade.',
+      aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, depois 3-4 sprints de activação curtos (10-15seg) com 2min descanso. Total 12-15min.',
+      blocos_guia: '6-10 blocos de z9_sprint, 0.5-1min cada (usa 1 para ter números inteiros), descanso 3min.',
+    },
+  };
+
+  const tiposInfo = tipos.map(t => {
+    const g = tiposGuia[t] || {};
+    return `
+TREINO: ${t}
+- Personalidade: ${g.personalidade || ''}
+- Estrutura: ${g.estrutura || ''}
+- Aquecimento: ${g.aquecimento_nota || 'Progressivo z1→z2, 2-3 degraus'}
+- Blocos: ${g.blocos_guia || ''}`;
+  }).join('\n');
+
+  return `És um treinador profissional de ciclismo XCO. Gera exactamente ${tipos.length} treinos indoor DISTINTOS e estimulantes.
 
 DADOS DO ATLETA:
-- FTP: ${athleteData.ftp}W | eFTP Intervals: ${athleteData.eftp ? athleteData.eftp + 'W' : 'n/d'}
+- FTP: ${athleteData.ftp}W | eFTP: ${athleteData.eftp ? athleteData.eftp + 'W' : 'n/d'}
 - CTL: ${Math.round(athleteData.ctl||0)} | ATL: ${Math.round(athleteData.atl||0)} | TSB: ${tsb}
 - Ramp Rate: ${athleteData.rampRate != null ? athleteData.rampRate.toFixed(1) + ' CTL/semana' : 'n/d'}${athleteData.rampRate > 5 ? ' ⚠️ carga elevada' : ''}
-${tsb < -10 ? '- ATLETA FATIGADO: prioriza recuperação' : ''}
-${tsb > 15  ? '- ATLETA RECUPERADO: pode suportar alta intensidade' : ''}
+${tsb < -10 ? '- ATLETA FATIGADO: usa potências no limite inferior de cada zona' : ''}
+${tsb > 15  ? '- ATLETA RECUPERADO: usa potências no limite superior de cada zona' : ''}
 
 ÚLTIMOS TREINOS:
 ${workoutsText}${formatWellnessForPrompt(wellnessData)}
@@ -235,46 +418,47 @@ TIPOS A GERAR (exactamente estes ${tipos.length}): ${tipos.join(', ')}
 REGRAS OBRIGATÓRIAS:
 ════════════════════════════════════
 
-1. DURAÇÃO TOTAL = exatamente ${duration} minutos
-   aquecimento + Σ(bloco.duracao + bloco.descanso) + arrefecimento = ${duration}
-   VERIFICA a soma antes de responder!
+1. DURAÇÃO TOTAL = exactamente ${duration} minutos
+   Σ(aquecimento[].duracao) + Σ(bloco.duracao + bloco.descanso) + Σ(arrefecimento[].duracao) = ${duration}
+   VERIFICA a soma ANTES de responder! Se não fechar, ajusta o último bloco.
 
-2. AQUECIMENTO: entre 5 e 10 minutos
-   Suaves (Recovery, Endurance) → 5-7min | Intensos → 8-10min
+2. AQUECIMENTO PROGRESSIVO: array de degraus com zona crescente
+   - Cada degrau: {"duracao": N, "zona": "z_nome"}
+   - Zonas crescentes (ex: z1 → z2 → z3) — NUNCA começa directamente em zona de trabalho
+   - Total: 5-12min dependendo da intensidade (ver guia abaixo)
 
-3. ARREFECIMENTO: sempre exactamente 5 minutos
+3. ARREFECIMENTO: array de degraus decrescentes
+   - Pode ser 1 degrau ou múltiplos (ex: z2 → z1)
+   - Total: 4-6min
 
 4. BLOCOS DE TRABALHO: máximo 20 minutos cada
 
-5. DESCANSO ENTRE BLOCOS: 0 a 3 minutos
-   Recovery/Endurance → 0min | Tempo/Sweet Spot → 1-2min
-   Threshold/Over-Under/VO2 Max/Anaerobic/Sprint → 2-3min
-   ÚLTIMO BLOCO: descanso sempre 0
+5. DESCANSO ENTRE BLOCOS: 0 a 3 minutos. ÚLTIMO BLOCO: descanso sempre 0.
 
-6. ZONAS: z1_recovery, z2_endurance, z3_tempo, z4_sweetspot,
+6. ZONAS válidas: z1_recovery, z2_endurance, z3_tempo, z4_sweetspot,
    z5_threshold, z6_overunder, z7_vo2max, z8_anaerobic, z9_sprint
 
-GUIA POR TIPO:
-- Recovery   → z1_recovery, 10-15min/bloco, descanso 0
-- Endurance  → z2_endurance, 10-15min/bloco, descanso 0
-- Tempo      → z3_tempo, 8-12min/bloco, descanso 1-2min
-- Sweet Spot → z4_sweetspot, 8-12min/bloco, descanso 1-2min
-- Threshold  → z5_threshold, 6-10min/bloco, descanso 2-3min
-- Over-Under → alternar z5_threshold e z7_vo2max, 3-5min/bloco, descanso 2-3min
-- VO2 Max    → z7_vo2max, 3-5min/bloco, descanso 2-3min
-- Anaerobic  → z8_anaerobic, 1-3min/bloco, descanso 2-3min
-- Sprint     → z9_sprint, 1-2min/bloco, descanso 2-3min
+GUIA POR TREINO:
+${tiposInfo}
 
 RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 {
   "treinos": [
     {
       "tipo": "${tipos[0]}",
-      "aquecimento": 8,
-      "arrefecimento": 5,
+      "aquecimento": [
+        {"duracao": 3, "zona": "z1_recovery"},
+        {"duracao": 3, "zona": "z2_endurance"},
+        {"duracao": 2, "zona": "z3_tempo"}
+      ],
+      "arrefecimento": [
+        {"duracao": 3, "zona": "z2_endurance"},
+        {"duracao": 2, "zona": "z1_recovery"}
+      ],
       "duracao_total": ${duration},
       "blocos": [
-        { "duracao": 10, "zona": "z1_recovery", "descanso": 0 }
+        {"duracao": 10, "zona": "z4_sweetspot", "descanso": 2},
+        {"duracao": 10, "zona": "z4_sweetspot", "descanso": 0}
       ]
     }
   ]
@@ -328,122 +512,67 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 }`;
 }
 
-// ─── Chamada Gemini com timeout 25s + retry automático ───────────────────────
-async function callGemini(prompt, apiKey, tentativa = 0) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000); // 25s timeout
-
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json',
-            maxOutputTokens: 8192
-          }
-        })
-      }
-    );
-
-    // Retry em 429 (rate limit) ou 503 (serviço indisponível)
-    if ((res.status === 429 || res.status === 503) && tentativa < 2) {
-      clearTimeout(timer);
-      const espera = res.status === 429 ? 3000 : 2000;
-      console.log(`Gemini ${res.status}, retry ${tentativa + 1}/2 após ${espera/1000}s...`);
-      await new Promise(r => setTimeout(r, espera));
-      return callGemini(prompt, apiKey, tentativa + 1);
-    }
-
-    if (!res.ok) throw new Error(`Gemini ${res.status}`);
-
-    const data  = await res.json();
-    const raw   = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
-    return JSON.parse(clean);
-
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // ─── Fallback por tipo ────────────────────────────────────────────────────────
 function getFallbackTreino(tipo, duration) {
-  // warmup fixo 10min (intensos) ou 7min (suaves), cooldown fixo 5min
   const warmupMap = {
-    'Recovery': 7, 'Endurance': 7, 'Tempo': 8, 'Sweet Spot': 8,
-    'Threshold': 10, 'Over-Under': 10, 'VO2 Max': 10, 'Anaerobic': 10, 'Sprint': 10
+    'Recovery': 5, 'Endurance': 7, 'Tempo': 9, 'Sweet Spot': 9,
+    'Threshold': 10, 'Over-Under': 10, 'VO2 Max': 10, 'Anaerobic': 10, 'Sprint': 12
   };
-  const warmup   = warmupMap[tipo] || 8;
-  const cooldown = 5;
-  const workTime = duration - warmup - cooldown; // tempo disponível para trabalho
+  const warmupTotal = warmupMap[tipo] || 8;
+  const cooldown    = 5;
+  const workTime    = duration - warmupTotal - cooldown;
+
+  // Aquecimento progressivo por tipo
+  const aquecimento = buildDefaultWarmupSteps(warmupTotal, tipo);
+  // Arrefecimento simples
+  const arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
 
   function makeBlocos(zona, numBlocos, descanso) {
-    // descanso só ENTRE blocos (numBlocos - 1 descansos)
     const totalDescanso = descanso * (numBlocos - 1);
     const totalWork     = workTime - totalDescanso;
     if (totalWork <= 0) return [{ duracao: workTime, zona, descanso: 0 }];
-    const blockSize  = Math.min(Math.floor(totalWork / numBlocos), 20);
-    const remainder  = totalWork - blockSize * numBlocos;
-    const blocos = Array.from({ length: numBlocos }, (_, i) => ({
+    const blockSize = Math.min(Math.floor(totalWork / numBlocos), 20);
+    const remainder = totalWork - blockSize * numBlocos;
+    return Array.from({ length: numBlocos }, (_, i) => ({
       duracao: i === 0 ? blockSize + remainder : blockSize,
       zona,
       descanso: i < numBlocos - 1 ? descanso : 0
     }));
-    // Verificação: soma deve fechar exactamente
-    const soma = warmup + blocos.reduce((s, b) => s + b.duracao + b.descanso, 0) + cooldown;
-    if (soma !== duration && blocos.length > 0) {
-      blocos[0].duracao += (duration - soma);
-    }
-    return blocos;
   }
 
+  let blocos;
   if (tipo === 'Over-Under') {
-    // Alternar z5_threshold e z7_vo2max em pares de 4+3min com 3min descanso
-    const pairWork    = 4 + 3; // trabalho por par
-    const pairRest    = 3;     // descanso após par (excepto último)
-    const pairTotal   = pairWork + pairRest;
-    const pairs       = Math.max(1, Math.floor(workTime / pairTotal));
-    const blocos      = [];
+    const pairWork  = 4 + 3;
+    const pairRest  = 3;
+    const pairTotal = pairWork + pairRest;
+    const pairs     = Math.max(1, Math.floor(workTime / pairTotal));
+    blocos = [];
     for (let i = 0; i < pairs; i++) {
       blocos.push({ duracao: 4, zona: 'z5_threshold', descanso: 0 });
       blocos.push({ duracao: 3, zona: 'z7_vo2max',    descanso: i < pairs - 1 ? 3 : 0 });
     }
-    // Fechar duração
-    const soma = warmup + blocos.reduce((s, b) => s + b.duracao + b.descanso, 0) + cooldown;
+    const soma = warmupTotal + blocos.reduce((s, b) => s + b.duracao + b.descanso, 0) + cooldown;
     if (soma !== duration && blocos.length > 0) blocos[0].duracao += (duration - soma);
-    return { tipo, aquecimento: warmup, arrefecimento: cooldown, duracao_total: duration, blocos };
+  } else {
+    const cfgMap = {
+      'Recovery':   { zona: 'z1_recovery',  num: 1, desc: 0 },
+      'Endurance':  { zona: 'z2_endurance', num: 2, desc: 0 },
+      'Tempo':      { zona: 'z3_tempo',     num: 3, desc: 2 },
+      'Sweet Spot': { zona: 'z4_sweetspot', num: 3, desc: 2 },
+      'Threshold':  { zona: 'z5_threshold', num: 4, desc: 3 },
+      'VO2 Max':    { zona: 'z7_vo2max',    num: 5, desc: 3 },
+      'Anaerobic':  { zona: 'z8_anaerobic', num: 6, desc: 3 },
+      'Sprint':     { zona: 'z9_sprint',    num: 8, desc: 3 }
+    };
+    const cfg = cfgMap[tipo] || cfgMap['Endurance'];
+    blocos = makeBlocos(cfg.zona, cfg.num, cfg.desc);
   }
 
-  const cfgMap = {
-    'Recovery':   { zona: 'z1_recovery',  num: 3, desc: 0 },
-    'Endurance':  { zona: 'z2_endurance', num: 3, desc: 0 },
-    'Tempo':      { zona: 'z3_tempo',     num: 3, desc: 2 },
-    'Sweet Spot': { zona: 'z4_sweetspot', num: 3, desc: 2 },
-    'Threshold':  { zona: 'z5_threshold', num: 4, desc: 3 },
-    'VO2 Max':    { zona: 'z7_vo2max',    num: 5, desc: 3 },
-    'Anaerobic':  { zona: 'z8_anaerobic', num: 6, desc: 3 },
-    'Sprint':     { zona: 'z9_sprint',    num: 8, desc: 2 }
-  };
-  const cfg = cfgMap[tipo] || cfgMap['Endurance'];
-
-  return {
-    tipo,
-    aquecimento:  warmup,
-    arrefecimento: cooldown,
-    duracao_total: duration,
-    blocos: makeBlocos(cfg.zona, cfg.num, cfg.desc)
-  };
+  return { tipo, aquecimento, arrefecimento, duracao_total: duration, blocos };
 }
 
 // ─── Processar grupo de treinos ───────────────────────────────────────────────
 async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig, wellnessData = null) {
-  const apiKey = aiConfig?.apiKey;
   try {
     const prompt  = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData);
     const parsed  = await callAI(prompt, aiConfig);
@@ -469,14 +598,12 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConf
 
 // ─── Processar análise (4ª chamada) ──────────────────────────────────────────
 async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig, wellnessData = null) {
-  const apiKey = aiConfig?.apiKey;
   try {
     const prompt = buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData);
     const parsed = await callAI(prompt, aiConfig);
     return parsed;
   } catch (err) {
     console.error('Erro na análise:', err.message);
-    // Fallback da análise
     const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
     let recomendado = 'Endurance';
     if (tsb < -10) recomendado = 'Recovery';
@@ -488,16 +615,16 @@ async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiC
       justificacao_detalhada: `Com TSB de ${tsb > 0 ? '+' : ''}${tsb}, CTL de ${Math.round(athleteData.ctl||0)} e ATL de ${Math.round(athleteData.atl||0)}, o treino de ${recomendado} é o mais adequado para hoje.`,
       analise_geral: `TSB: ${tsb > 0 ? '+' : ''}${tsb} — ${tsb > 10 ? 'Boa forma, bom momento para treino de qualidade.' : tsb < -10 ? 'Alguma fadiga acumulada, privilegia recuperação.' : 'Estado neutro, mantém o plano habitual.'}`,
       justificacoes: {
-      'Recovery': 'Pedalada suave a 50-60% FTP que acelera a recuperação activa sem stress adicional. Aumenta o fluxo sanguíneo para os músculos, reduz o lactato acumulado e prepara o corpo para o próximo esforço. Ideal após treinos muito intensos ou quando sentes as pernas pesadas.',
-      'Endurance': 'Trabalho aeróbico base a 65-75% FTP que desenvolve a eficiência mitocondrial e a capacidade de queimar gordura como combustível. Constrói o motor aeróbico fundamental para XCO sem acumular fadiga significativa. Ideal para dias de volume ou quando o TSB está negativo.',
-      'Tempo': 'Esforço sustentado a 76-87% FTP que melhora o limiar aeróbico e a eficiência a ritmos de corrida. Desenvolve a capacidade de manter potências elevadas por longos períodos com fadiga moderada. Ideal para consolidar a base antes de avançar para intensidades de threshold.',
-      'Sweet Spot': 'Zona de maior retorno por esforço — 88-94% FTP que eleva o FTP com stress moderado. Combina adaptações aeróbicas e de threshold numa sessão eficiente com recuperação razoável. Ideal quando tens boa forma e queres progredir sem comprometer os treinos seguintes.',
-      'Threshold': 'Trabalho directamente no FTP (95-105%) que eleva o limiar funcional e a tolerância ao lactato. Sessão exigente que requer boa recuperação prévia — pelo menos 48h desde o último treino intenso. Ideal com TSB positivo para maximizar as adaptações.',
-      'Over-Under': 'Alternância entre threshold e VO2max que treina a capacidade de recuperar a altas intensidades. Simula os esforços explosivos e reacelerações típicos do XCO — sobe forte, recupera em cima do esforço. Ideal para preparação específica de corrida.',
-      'VO2 Max': 'Intervalos curtos e intensos a 108-120% FTP que elevam o consumo máximo de oxigénio e a potência aeróbica máxima. Maior adaptação cardiovascular possível em treino estruturado. Requer boa recuperação — ideal com TSB > +10 e 72h desde o último esforço intenso.',
-      'Anaerobic': 'Esforços explosivos a 121-150% FTP que desenvolvem a capacidade anaeróbica e a potência de pico. Treina a capacidade de superar subidas rápidas e ataques em corrida de XCO. Ideal na fase de pré-competição com forma elevada e CTL estável.',
-      'Sprint': 'Sprints máximos acima de 150% FTP que desenvolvem o sistema neuromuscular e a potência explosiva de curta duração. Melhora o recrutamento de fibras rápidas e a capacidade de sprint final ou arranque. Ideal em fases de pico de forma com CTL elevado.'
-    },
+        'Recovery': 'Pedalada suave a 50-60% FTP que acelera a recuperação activa sem stress adicional.',
+        'Endurance': 'Trabalho aeróbico base a 65-75% FTP que desenvolve a eficiência mitocondrial.',
+        'Tempo': 'Esforço sustentado a 76-87% FTP que melhora o limiar aeróbico.',
+        'Sweet Spot': 'Zona de maior retorno por esforço — 88-94% FTP que eleva o FTP com stress moderado.',
+        'Threshold': 'Trabalho directamente no FTP (95-105%) que eleva o limiar funcional.',
+        'Over-Under': 'Alternância entre threshold e VO2max que treina a recuperação a altas intensidades.',
+        'VO2 Max': 'Intervalos curtos e intensos a 108-120% FTP que elevam o consumo máximo de oxigénio.',
+        'Anaerobic': 'Esforços explosivos a 121-150% FTP que desenvolvem a capacidade anaeróbica.',
+        'Sprint': 'Sprints máximos acima de 150% FTP que desenvolvem o sistema neuromuscular.'
+      },
       isFallback: true
     };
   }
@@ -553,17 +680,14 @@ export default async function handler(req, res) {
 
   const todosTreinos = [...g1, ...g2, ...g3];
 
-  // Juntar justificações da análise a cada treino
   const recommendations = todosTreinos.map((w, i) => {
     const justificacao = analise.justificacoes?.[w.tipo] || '';
     const intervals    = buildIntervals(w, ftp);
     const rec          = toFrontend(w, intervals, ftp, i, justificacao);
-    // Marcar como fallback se treino ou análise usou fallback
     if (w.isFallback || analise.isFallback) rec.isFallback = true;
     return rec;
   });
 
-  // Marcar o treino recomendado
   const recomendadoIdx = recommendations.findIndex(r => r.title === analise.recomendado);
   if (recomendadoIdx >= 0) {
     recommendations[recomendadoIdx].isRecomendado = true;
