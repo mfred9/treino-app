@@ -289,10 +289,10 @@ function updateHistoryUI() {
     <tr>
       <td>${formatDate(w.start_date_local)}</td>
       <td>${w.name || 'Treino'}</td>
-      <td>${formatDuration(w.moving_time || w.elapsed_time || 0)}</td>
-      <td>${w.distance ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
-      <td>${Math.round(w.icu_weighted_avg_watts||0)}W</td>
-      <td>${Math.round(w.icu_training_load||0)}</td>
+      <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
+      <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
+      <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
+      <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
       <td>${w.perceived_exertion ? w.perceived_exertion + '/10' : '—'}</td>
       <td><span class="badge">Completo</span></td>
     </tr>`).join('');
