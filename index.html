@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v34 - Dashboard Inteligente</title>
+<title>Treino App v35 - Dashboard Inteligente</title>
 <style>
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -558,7 +558,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">🚴 Treino App v34</div>
+      <div class="header-title">🚴 Treino App v35</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
     <div class="header-controls">
@@ -652,6 +652,31 @@ footer {
       <div class="stat-lbl">RPE Médio <span class="stat-tooltip" title="Esforço percebido médio dos últimos 5 treinos (1-10).">ℹ️</span></div>
       <div class="stat-val" id="stat-rpe">---</div>
       <div class="stat-sub">Últimos 5 treinos</div>
+    </div>
+    <div class="stat-card" id="card-sono" style="display:none">
+      <div class="stat-lbl">Sono <span class="stat-tooltip" title="Duração e score de qualidade do sono (Zepp via Intervals.icu).">ℹ️</span></div>
+      <div class="stat-val" id="stat-sono">---</div>
+      <div class="stat-sub" id="stat-sono-sub">---</div>
+    </div>
+    <div class="stat-card" id="card-hrv" style="display:none">
+      <div class="stat-lbl">HRV <span class="stat-tooltip" title="Variabilidade da frequência cardíaca. Valor alto indica boa recuperação.">ℹ️</span></div>
+      <div class="stat-val" id="stat-hrv">---</div>
+      <div class="stat-sub">ms</div>
+    </div>
+    <div class="stat-card" id="card-restinghr" style="display:none">
+      <div class="stat-lbl">FC Repouso <span class="stat-tooltip" title="Frequência cardíaca em repouso. Valor baixo indica boa recuperação.">ℹ️</span></div>
+      <div class="stat-val" id="stat-restinghr">---</div>
+      <div class="stat-sub">bpm</div>
+    </div>
+    <div class="stat-card" id="card-spo2" style="display:none">
+      <div class="stat-lbl">SpO2 <span class="stat-tooltip" title="Saturação de oxigénio no sangue. Normal acima de 95%.">ℹ️</span></div>
+      <div class="stat-val" id="stat-spo2">---</div>
+      <div class="stat-sub">%</div>
+    </div>
+    <div class="stat-card" id="card-weight" style="display:none">
+      <div class="stat-lbl">Peso <span class="stat-tooltip" title="Peso registado no Intervals.icu.">ℹ️</span></div>
+      <div class="stat-val" id="stat-weight">---</div>
+      <div class="stat-sub" id="stat-wpkg">---</div>
     </div>
   </div>
 
@@ -787,7 +812,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v34 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v35 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 

@@ -275,6 +275,70 @@ function updateStatsUI() {
   rpeEl.textContent = rpeList.length
     ? (rpeList.reduce((s,w) => s + w.perceived_exertion, 0) / rpeList.length).toFixed(1) + '/10'
     : '---';
+
+  // ── Cards de Wellness ────────────────────────────────────────────────────────
+  const w = appState.wellnessData;
+
+  // Sono
+  const cardSono = document.getElementById('card-sono');
+  if (w && (w.sleepSecs || w.sleepScore)) {
+    cardSono.style.display = '';
+    const sonoEl    = document.getElementById('stat-sono');
+    const sonoSubEl = document.getElementById('stat-sono-sub');
+    if (w.sleepSecs) {
+      const h = Math.floor(w.sleepSecs / 3600);
+      const m = Math.floor((w.sleepSecs % 3600) / 60);
+      sonoEl.textContent = `${h}h${m > 0 ? m + 'min' : ''}`;
+    } else {
+      sonoEl.textContent = '---';
+    }
+    sonoSubEl.textContent = w.sleepScore ? `Score: ${w.sleepScore}/100` : '---';
+  } else {
+    cardSono.style.display = 'none';
+  }
+
+  // HRV
+  const cardHrv = document.getElementById('card-hrv');
+  if (w && w.hrv) {
+    cardHrv.style.display = '';
+    document.getElementById('stat-hrv').textContent = Math.round(w.hrv);
+  } else {
+    cardHrv.style.display = 'none';
+  }
+
+  // FC Repouso
+  const cardRhr = document.getElementById('card-restinghr');
+  if (w && w.restingHR) {
+    cardRhr.style.display = '';
+    document.getElementById('stat-restinghr').textContent = Math.round(w.restingHR);
+  } else {
+    cardRhr.style.display = 'none';
+  }
+
+  // SpO2
+  const cardSpo2 = document.getElementById('card-spo2');
+  if (w && w.spO2) {
+    cardSpo2.style.display = '';
+    document.getElementById('stat-spo2').textContent = w.spO2.toFixed(1);
+  } else {
+    cardSpo2.style.display = 'none';
+  }
+
+  // Peso + W/kg
+  const cardWeight = document.getElementById('card-weight');
+  const weightVal  = (w && w.weight) ? w.weight : a.weight;
+  if (weightVal) {
+    cardWeight.style.display = '';
+    document.getElementById('stat-weight').textContent = weightVal.toFixed(1) + 'kg';
+    const ftp2 = getActiveFtp();
+    if (ftp2 && weightVal) {
+      document.getElementById('stat-wpkg').textContent = (ftp2 / weightVal).toFixed(2) + ' W/kg';
+    } else {
+      document.getElementById('stat-wpkg').textContent = '---';
+    }
+  } else {
+    cardWeight.style.display = 'none';
+  }
 }
 
 // ── History UI ────────────────────────────────────────────────────────────────

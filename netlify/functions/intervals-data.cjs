@@ -83,7 +83,7 @@ exports.handler = async (event) => {
           ctl      = recent.ctl      || ctl;
           atl      = recent.atl      || atl;
           rampRate = recent.rampRate  != null ? recent.rampRate  : null;
-          eftp     = recent.eftp      != null ? recent.eftp      : null;
+          eftp     = recent.eFTP || recent.eftp || recent.estimatedFTP || null;
         }
       }
     } catch (e) {
@@ -159,7 +159,8 @@ exports.handler = async (event) => {
             physicalEnergy: recent.physicalEnergy || null,
             mood:           recent.mood           || null,
             motivation:     recent.motivation     || null,
-            spO2:           recent.spO2           || null
+            spO2:           recent.spO2           || null,
+            weight:         recent.weight         || null
           };
           console.log('Wellness data found:', wellnessData.date,
             Object.entries(wellnessData).filter(([k,v]) => v && k !== 'date').map(([k]) => k));
