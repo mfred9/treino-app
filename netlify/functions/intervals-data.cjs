@@ -103,7 +103,16 @@ exports.handler = async (event) => {
     const workouts = await workoutsRes.json();
 
     // Filtrar ciclismo (incluir VirtualRide)
-    const cyclingWorkouts = workouts; // sem filtro — mostrar todas as actividades
+    if (workouts.length > 0) {
+      const s = workouts[0];
+      console.log('CAMPOS TREINO #1:', JSON.stringify({ name: s.name, type: s.type, moving_time: s.moving_time, elapsed_time: s.elapsed_time, distance: s.distance }));
+    }
+    const cyclingWorkouts = workouts.map(w => ({
+      ...w,
+      moving_time:  w.moving_time  || w.elapsed_time || 0,
+      elapsed_time: w.elapsed_time || w.moving_time  || 0,
+      distance:     w.distance     || 0
+    })); // normalizado — mostrar todas as actividades
     console.log('Total actividades:', workouts.length);
 
     // 4. Se FTP ainda null, estimar dos treinos
