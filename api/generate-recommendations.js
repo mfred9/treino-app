@@ -325,13 +325,26 @@ function formatWellnessForPrompt(w) {
 // ─── Prompt treinos (grupo de 3) ─────────────────────────────────────────────
 function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
-  const workoutsText = recentWorkouts.slice(0, 5).map(w =>
-    `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
-    `${w.name || 'Treino'}, ${Math.round((w.moving_time||0)/60)}min, ` +
-    `${Math.round(w.icu_weighted_avg_watts||0)}W, TSS ${Math.round(w.icu_training_load||0)}` +
-    `${w.perceived_exertion ? ', RPE ' + w.perceived_exertion : ''}` +
-    `${w.average_heartrate ? ', FC ' + Math.round(w.average_heartrate) + 'bpm' : ''}`
-  ).join('\n') || '- Sem dados';
+  const workoutsText = recentWorkouts.slice(0, 5).map(w => {
+    const mins = Math.round((w.moving_time||0)/60);
+    const tss  = Math.round(w.icu_training_load||0);
+    const np   = Math.round(w.icu_weighted_avg_watts||0);
+    const IF   = w.icu_intensity ? w.icu_intensity.toFixed(2) : null;
+    const elev = w.total_elevation_gain ? Math.round(w.total_elevation_gain) + 'm D+' : null;
+    // Inferir intensidade pelo IF
+    const zona = !IF ? '' :
+      IF >= 1.05 ? ' [acima threshold]' :
+      IF >= 0.95 ? ' [threshold]' :
+      IF >= 0.88 ? ' [sweet spot]' :
+      IF >= 0.76 ? ' [tempo]' :
+      IF >= 0.65 ? ' [endurance Z2]' : ' [recovery Z1]';
+    return `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
+      `${mins}min, NP ${np}W, TSS ${tss}` +
+      (IF ? `, IF ${IF}${zona}` : '') +
+      (elev ? `, ${elev}` : '') +
+      (w.perceived_exertion ? `, RPE ${w.perceived_exertion}` : '') +
+      (w.average_heartrate ? `, FC ${Math.round(w.average_heartrate)}bpm` : '');
+  }).join('\n') || '- Sem dados';
 
   const tiposGuia = {
     'Recovery': {
@@ -404,6 +417,7 @@ TREINO: ${t}
 
 DADOS DO ATLETA:
 - FTP: ${athleteData.ftp}W | eFTP: ${athleteData.eftp ? athleteData.eftp + 'W' : 'n/d'}
+- Peso: ${athleteData.weight ? athleteData.weight + 'kg | W/kg: ' + (athleteData.ftp / athleteData.weight).toFixed(2) : 'n/d'}
 - CTL: ${Math.round(athleteData.ctl||0)} | ATL: ${Math.round(athleteData.atl||0)} | TSB: ${tsb}
 - Ramp Rate: ${athleteData.rampRate != null ? athleteData.rampRate.toFixed(1) + ' CTL/semana' : 'n/d'}${athleteData.rampRate > 5 ? ' ⚠️ carga elevada' : ''}
 ${tsb < -10 ? '- ATLETA FATIGADO: usa potências no limite inferior de cada zona' : ''}
@@ -468,19 +482,36 @@ RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 // ─── Prompt análise (4ª chamada) ─────────────────────────────────────────────
 function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
-  const workoutsText = recentWorkouts.slice(0, 7).map(w =>
-    `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
-    `${w.name || 'Treino'}, ${Math.round((w.moving_time||0)/60)}min, ` +
-    `${Math.round(w.icu_weighted_avg_watts||0)}W, TSS ${Math.round(w.icu_training_load||0)}`
-  ).join('\n') || '- Sem dados';
+  const workoutsText = recentWorkouts.slice(0, 7).map(w => {
+    const mins = Math.round((w.moving_time||0)/60);
+    const tss  = Math.round(w.icu_training_load||0);
+    const np   = Math.round(w.icu_weighted_avg_watts||0);
+    const IF   = w.icu_intensity ? w.icu_intensity.toFixed(2) : null;
+    const elev = w.total_elevation_gain ? Math.round(w.total_elevation_gain) + 'm D+' : null;
+    const zona = !IF ? '' :
+      IF >= 1.05 ? ' [acima threshold]' :
+      IF >= 0.95 ? ' [threshold]' :
+      IF >= 0.88 ? ' [sweet spot]' :
+      IF >= 0.76 ? ' [tempo]' :
+      IF >= 0.65 ? ' [endurance Z2]' : ' [recovery Z1]';
+    return `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ` +
+      `${mins}min, NP ${np}W, TSS ${tss}` +
+      (IF ? `, IF ${IF}${zona}` : '') +
+      (elev ? `, ${elev}` : '') +
+      (w.perceived_exertion ? `, RPE ${w.perceived_exertion}` : '');
+  }).join('\n') || '- Sem dados';
+
+  const wpkg = athleteData.weight ? (athleteData.ftp / athleteData.weight).toFixed(2) : null;
 
   return `És um treinador profissional de ciclismo experiente. Analisa os dados do atleta e faz recomendações.
 
 DADOS DO ATLETA:
-- FTP: ${athleteData.ftp}W
+- FTP: ${athleteData.ftp}W${wpkg ? ' (' + wpkg + ' W/kg)' : ''} | eFTP: ${athleteData.eftp ? athleteData.eftp + 'W' : 'n/d'}
+- Peso: ${athleteData.weight ? athleteData.weight + 'kg' : 'n/d'}
 - CTL (fitness 30 dias): ${Math.round(athleteData.ctl||0)}
 - ATL (fadiga 7 dias): ${Math.round(athleteData.atl||0)}
 - TSB (forma): ${tsb} ${tsb > 10 ? '(bem recuperado)' : tsb < -10 ? '(fatigado)' : '(neutro)'}
+- Ramp Rate: ${athleteData.rampRate != null ? athleteData.rampRate.toFixed(1) + ' CTL/semana' : 'n/d'}${athleteData.rampRate > 5 ? ' ⚠️ carga elevada' : ''}
 
 HISTÓRICO RECENTE:
 ${workoutsText}${formatWellnessForPrompt(wellnessData)}
