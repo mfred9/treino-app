@@ -32,59 +32,29 @@ export default async function handler(req, res) {
     const loginData = await loginRes.json();
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message}`);
 
-    const token    = loginData.AccessToken;
-    const whooshId = loginData.WhooshId;
+    const token = loginData.AccessToken;
 
-    const baseHeaders = {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      'Origin':   'https://workout.mywhoosh.com',
-      'Referer':  'https://workout.mywhoosh.com/',
-      'x-whoosh-user-id': whooshId
-    };
+    // Endpoint confirmado via DevTools: DELETE /api/v2/client/custom-workout-upload/0/{WorkoutId}
+    // WorkoutId é o campo numérico (ex: 7683523), não o _id MongoDB
+    const url = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/0/${workoutId}`;
+    console.log('DELETE:', url);
 
-    // Endpoints a testar — baseados no prefixo /client/ que funciona no upload
-    const tentativas = [
-      // Mesmo prefixo do upload
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${workoutId}` },
-      // Variação sem "upload"
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workouts/${workoutId}` },
-      // Variação plural + upload
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-uploads/${workoutId}` },
-      // Endpoint workout-builder com método correcto
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/workout-builder/workout/${workoutId}` },
-      // POST para delete com body
-      { method: 'POST', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/delete`,
-        body: JSON.stringify({ id: workoutId, workoutId, userId: whooshId, sportsModeType: 0 }) },
-      // PUT com deleted:true (padrão soft-delete)
-      { method: 'PUT', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${workoutId}`,
-        body: JSON.stringify({ deleted: true, id: workoutId }) },
-    ];
-
-    const resultados = [];
-
-    for (const t of tentativas) {
-      const fetchOpts = { method: t.method, headers: baseHeaders };
-      if (t.body) fetchOpts.body = t.body;
-
-      const r    = await fetch(t.url, fetchOpts);
-      const text = await r.text();
-      console.log(`${t.method} ${t.url} → ${r.status}: ${text.substring(0, 150)}`);
-
-      resultados.push({ method: t.method, url: t.url, status: r.status, body: text.substring(0, 150) });
-
-      if (r.ok) {
-        return res.status(200).json({ success: true, message: 'Treino eliminado.', endpoint: t.url });
+    const delRes = await fetch(url, {
+      method: 'DELETE',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Origin':  'https://workout.mywhoosh.com',
+        'Referer': 'https://workout.mywhoosh.com/'
       }
+    });
 
-      // Se 405 Method Not Allowed — o endpoint existe mas método errado, útil saber
-      if (r.status === 405) {
-        console.log(`⚠️ 405 em ${t.url} — endpoint existe, método errado`);
-      }
-    }
+    const delText = await delRes.text();
+    console.log('Delete status:', delRes.status, '— body:', delText.substring(0, 200));
 
-    // Nenhuma funcionou — devolver diagnóstico para análise
-    return res.status(500).json({ error: 'Endpoint de delete não encontrado.', resultados, whooshId });
+    if (!delRes.ok) throw new Error(`Erro ao eliminar: HTTP ${delRes.status} — ${delText.substring(0, 200)}`);
+
+    return res.status(200).json({ success: true, message: 'Treino eliminado.' });
 
   } catch (err) {
     console.error('mywhoosh-delete:', err.message);

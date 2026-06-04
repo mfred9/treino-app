@@ -169,10 +169,10 @@ exports.handler = async (event) => {
     }
 
     const workouts = arr.map(w => ({
-      id:       w._id || w.id || w.Id || w.workoutId || null,
-      name:     w.name || w.Name || w.title || w.Title || 'Treino sem nome',
-      duration: w.time || w.Time || w.duration || w.totalTime || null,
-      tss:      w.tss || w.TSS || w.stressScore || null
+      id:       w.WorkoutId || w.workoutId || w._id || w.id || null,
+      name:     w.Name || w.name || w.title || 'Treino sem nome',
+      duration: w.Time || w.time || w.duration || null,
+      tss:      w.StressPoint || w.tss || w.TSS || null
     })).filter(w => w.name);
         const name = extractWorkoutName(f.content, f.fileName);
         return { id, name, fileName: f.fileName };

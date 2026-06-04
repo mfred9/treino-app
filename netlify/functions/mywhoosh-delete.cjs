@@ -22,30 +22,20 @@ exports.handler = async (event) => {
     if (!loginData.Success) throw new Error(`Login falhou: ${loginData.Message}`);
 
     const token = loginData.AccessToken;
-    const whooshId = loginData.WhooshId;
-    const baseHeaders = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'Origin': 'https://workout.mywhoosh.com', 'Referer': 'https://workout.mywhoosh.com/', 'x-whoosh-user-id': whooshId };
+    const url = `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/0/${workoutId}`;
+    console.log('DELETE:', url);
 
-    const tentativas = [
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${workoutId}` },
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workouts/${workoutId}` },
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-uploads/${workoutId}` },
-      { method: 'DELETE', url: `https://coaching.mywhoosh.com/api/v2/workout-builder/workout/${workoutId}` },
-      { method: 'POST',   url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/delete`, body: JSON.stringify({ id: workoutId, workoutId, userId: whooshId, sportsModeType: 0 }) },
-      { method: 'PUT',    url: `https://coaching.mywhoosh.com/api/v2/client/custom-workout-upload/${workoutId}`, body: JSON.stringify({ deleted: true, id: workoutId }) },
-    ];
+    const delRes = await fetch(url, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'Origin': 'https://workout.mywhoosh.com', 'Referer': 'https://workout.mywhoosh.com/' }
+    });
 
-    const resultados = [];
-    for (const t of tentativas) {
-      const opts = { method: t.method, headers: baseHeaders };
-      if (t.body) opts.body = t.body;
-      const r = await fetch(t.url, opts);
-      const text = await r.text();
-      console.log(`${t.method} ${t.url} → ${r.status}: ${text.substring(0, 150)}`);
-      resultados.push({ method: t.method, url: t.url, status: r.status, body: text.substring(0, 150) });
-      if (r.ok) return { statusCode: 200, headers, body: JSON.stringify({ success: true, endpoint: t.url }) };
-    }
+    const delText = await delRes.text();
+    console.log('Delete status:', delRes.status, delText.substring(0, 200));
 
-    return { statusCode: 500, headers, body: JSON.stringify({ error: 'Endpoint não encontrado.', resultados, whooshId }) };
+    if (!delRes.ok) throw new Error(`Erro ao eliminar: HTTP ${delRes.status} — ${delText.substring(0, 200)}`);
+
+    return { statusCode: 200, headers, body: JSON.stringify({ success: true, message: 'Treino eliminado.' }) };
 
   } catch (err) {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
