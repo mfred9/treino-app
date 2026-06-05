@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v39 - Dashboard Inteligente</title>
+<title>Treino App v40 - Dashboard Inteligente</title>
 <style>
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -629,7 +629,7 @@ canvas.feat-chart { width: 100% !important; }
   header, .api-bar, .tab-nav { padding-left: 14px; padding-right: 14px; }
   main   { padding: 14px; }
   .header-title { font-size: 16px; }
-  .stat-val { font-size: 22px; }
+  .srow-val { font-size: 28px; }
   .rec-title { font-size: 18px; }
   .rec-meta { gap: 14px; }
   .btn-row  { flex-direction: column; }
@@ -638,6 +638,106 @@ canvas.feat-chart { width: 100% !important; }
   .compare-row { grid-template-columns: 1fr; }
   .workouts-grid { grid-template-columns: 1fr; }
 }
+
+/* ── DASHBOARD 2 COLUNAS ── */
+.dashboard-layout {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 1024px) {
+  .dashboard-layout { grid-template-columns: 1fr; }
+  .dash-right { display: none; }
+}
+
+/* COLUNA DIREITA — sticky */
+.dash-right { position: sticky; top: 110px; }
+.right-panel {
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+}
+.panel-section { padding: 18px 20px; border-bottom: 0.5px solid var(--border-dim); }
+.panel-section:last-child { border-bottom: none; }
+.panel-label {
+  font-size: 10px; font-weight: 600;
+  color: var(--text-3); text-transform: uppercase;
+  letter-spacing: 1px; margin-bottom: 14px;
+}
+.rec-empty { text-align: center; padding: 28px 0; }
+
+/* STATS ROW — horizontal scrollable */
+.stats-row-label {
+  font-size: 10px; color: var(--text-3);
+  text-transform: uppercase; letter-spacing: 1.1px; font-weight: 500;
+  margin-bottom: 12px; margin-top: 0;
+  display: flex; align-items: center; gap: 8px;
+}
+.stats-row-label::before {
+  content: ''; display: inline-block;
+  width: 16px; height: 2px;
+  background: var(--blue); border-radius: 1px;
+}
+.stats-row-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px; margin-bottom: 6px;
+}
+@media (max-width: 1200px) { .stats-row-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 600px)  { .stats-row-grid { grid-template-columns: repeat(4, 1fr); } }
+
+.srow-card {
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 10px 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  transition: border-color 0.2s, transform 0.15s;
+  cursor: default;
+}
+.srow-card:hover { border-color: rgba(59,130,246,0.22); transform: translateY(-1px); }
+.srow-card.srow-main { background: var(--blue-dim); border-color: var(--blue-border); }
+.srow-card.srow-tsb  { background: var(--bg-card); }
+.srow-lbl { font-size: 8px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.7px; font-weight: 600; }
+.srow-val { font-size: 30px; font-weight: 700; color: var(--text-1); letter-spacing: -1px; line-height: 1.05; }
+.srow-val.blue  { color: var(--blue); }
+.srow-val.amber { color: var(--amber); }
+.srow-val.green { color: var(--green); }
+.srow-val.red   { color: var(--red); }
+.srow-sub { font-size: 8px; color: var(--text-4); }
+
+/* WELLNESS ROW */
+.wellness-row { margin-top: 6px; margin-bottom: 18px; }
+.wellness-divider {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.wellness-divider::before,
+.wellness-divider::after {
+  content: ''; flex: 1; height: 0.5px;
+  background: var(--green-border);
+}
+.wellness-divider span {
+  font-size: 9px; color: var(--green);
+  text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600;
+  white-space: nowrap;
+}
+.wellness-grid {
+  display: flex; gap: 6px; flex-wrap: wrap;
+}
+.well-card {
+  background: var(--green-dim);
+  border: 0.5px solid var(--green-border);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  display: flex; align-items: center; gap: 10px;
+  flex: 1; min-width: 110px;
+}
+.well-icon { font-size: 18px; flex-shrink: 0; }
+.well-val  { font-size: 20px; font-weight: 700; color: var(--green); letter-spacing: -0.5px; line-height: 1; }
+.well-sub  { font-size: 9px; color: rgba(34,211,160,0.5); margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -653,7 +753,7 @@ canvas.feat-chart { width: 100% !important; }
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">🚴 Treino <span>App</span> v39</div>
+      <div class="header-title">🚴 Treino <span>App</span> v40</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
     <div class="header-controls">
@@ -716,209 +816,196 @@ canvas.feat-chart { width: 100% !important; }
   <!-- ══ TAB: DASHBOARD ══ -->
   <div id="tab-dashboard" class="tab-panel active">
 
-  <div class="section-label">Estado actual</div>
-  <div class="stats-grid">
-    <div class="stat-card accent">
-      <div class="stat-lbl">CTL Fitness</div>
-      <div class="stat-val amber" id="stat-ctl">---</div>
-      <div class="stat-sub">30 dias</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-lbl">ATL Fadiga</div>
-      <div class="stat-val" id="stat-atl">---</div>
-      <div class="stat-sub">7 dias</div>
-    </div>
-    <div class="stat-card accent">
-      <div class="stat-lbl">TSB Forma</div>
-      <div class="stat-val amber" id="stat-tsb">---</div>
-      <div class="stat-sub" id="stat-tsb-sub">---</div>
-    </div>
-    <div class="stat-card accent">
-      <div class="stat-lbl">FTP</div>
-      <div class="stat-val" id="stat-ftp">---<span style="font-size:13px;color:var(--text-4)">W</span></div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-lbl">eFTP <span class="stat-tooltip" title="FTP estimado automaticamente pelo Intervals.icu">ℹ️</span></div>
-      <div class="stat-val" id="stat-eftp">---<span style="font-size:13px;color:var(--text-4)">W</span></div>
-      <div class="stat-sub">Intervals.icu</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-lbl">Ramp Rate <span class="stat-tooltip" title="Ritmo de aumento do CTL/semana. Acima de 5 existe risco de overtraining.">ℹ️</span></div>
-      <div class="stat-val" id="stat-ramprate">---</div>
-      <div class="stat-sub">CTL/semana</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-lbl">Treinos Semana</div>
-      <div class="stat-val" id="stat-workouts">---</div>
-      <div class="stat-sub" id="stat-tss">TSS: ---</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-lbl">RPE Médio <span class="stat-tooltip" title="Esforço percebido médio dos últimos 5 treinos (1-10).">ℹ️</span></div>
-      <div class="stat-val" id="stat-rpe">---</div>
-      <div class="stat-sub">Últimos 5 treinos</div>
-    </div>
-    <div class="stat-card wellness" id="card-sono" style="display:none">
-      <div class="stat-lbl">Sono <span class="stat-tooltip" title="Duração e score de qualidade do sono (Zepp via Intervals.icu).">ℹ️</span></div>
-      <div class="stat-val" id="stat-sono">---</div>
-      <div class="stat-sub" id="stat-sono-sub">---</div>
-    </div>
-    <div class="stat-card wellness" id="card-hrv" style="display:none">
-      <div class="stat-lbl">HRV <span class="stat-tooltip" title="Variabilidade da frequência cardíaca. Valor alto indica boa recuperação.">ℹ️</span></div>
-      <div class="stat-val" id="stat-hrv">---</div>
-      <div class="stat-sub">ms</div>
-    </div>
-    <div class="stat-card wellness" id="card-restinghr" style="display:none">
-      <div class="stat-lbl">FC Repouso <span class="stat-tooltip" title="Frequência cardíaca em repouso. Valor baixo indica boa recuperação.">ℹ️</span></div>
-      <div class="stat-val" id="stat-restinghr">---</div>
-      <div class="stat-sub">bpm</div>
-    </div>
-    <div class="stat-card wellness" id="card-spo2" style="display:none">
-      <div class="stat-lbl">SpO2 <span class="stat-tooltip" title="Saturação de oxigénio no sangue. Normal acima de 95%.">ℹ️</span></div>
-      <div class="stat-val" id="stat-spo2">---</div>
-      <div class="stat-sub">%</div>
-    </div>
-    <div class="stat-card wellness" id="card-weight" style="display:none">
-      <div class="stat-lbl">Peso <span class="stat-tooltip" title="Peso registado no Intervals.icu.">ℹ️</span></div>
-      <div class="stat-val" id="stat-weight">---</div>
-      <div class="stat-sub" id="stat-wpkg">---</div>
-    </div>
-  </div>
+    <!-- LAYOUT 2 COLUNAS -->
+    <div class="dashboard-layout">
 
-  <div class="section-label">Análise do Treinador IA</div>
-  <div id="analise-box" class="analysis-box" style="display:none;">
-    <div class="analysis-lbl">Treinador IA</div>
-    <div id="analise-geral" class="analysis-geral"></div>
-    <div id="analise-recomendacao" class="analysis-rec"></div>
-  </div>
+      <!-- COLUNA ESQUERDA -->
+      <div class="dash-left">
 
-  <div class="section-label">Recomendado hoje</div>
-  <div id="rec-destacado" style="margin-bottom:10px;"></div>
+        <!-- STATS ROW -->
+        <div class="stats-row-label">Estado actual</div>
+        <div class="stats-row-grid">
+          <div class="srow-card srow-main">
+            <div class="srow-lbl">CTL</div>
+            <div class="srow-val blue" id="stat-ctl">---</div>
+            <div class="srow-sub">Fitness 30d</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">ATL</div>
+            <div class="srow-val" id="stat-atl">---</div>
+            <div class="srow-sub">Fadiga 7d</div>
+          </div>
+          <div class="srow-card srow-tsb">
+            <div class="srow-lbl">TSB</div>
+            <div class="srow-val" id="stat-tsb">---</div>
+            <div class="srow-sub" id="stat-tsb-sub">Forma</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">FTP</div>
+            <div class="srow-val amber" id="stat-ftp">---</div>
+            <div class="srow-sub">Watts</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">eFTP</div>
+            <div class="srow-val" id="stat-eftp">---</div>
+            <div class="srow-sub">Intervals.icu</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">Ramp Rate</div>
+            <div class="srow-val" id="stat-ramprate">---</div>
+            <div class="srow-sub" id="stat-ramprate-sub">CTL/sem</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">Treinos</div>
+            <div class="srow-val" id="stat-workouts">---</div>
+            <div class="srow-sub" id="stat-tss">TSS ---</div>
+          </div>
+          <div class="srow-card">
+            <div class="srow-lbl">RPE</div>
+            <div class="srow-val" id="stat-rpe">---</div>
+            <div class="srow-sub">Médio 5t</div>
+          </div>
+        </div>
 
-  <div class="section-label">Todos os treinos</div>
-  <div class="workouts-grid" id="recommendations-grid">
-    <div class="empty-state">
-      <div class="empty-icon">🤖</div>
-      <p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p>
-    </div>
-  </div>
+        <!-- WELLNESS ROW (aparece dinamicamente) -->
+        <div class="wellness-row" id="wellness-row" style="display:none">
+          <div class="wellness-divider">
+            <span>Recuperação</span>
+          </div>
+          <div class="wellness-grid">
+            <div class="well-card" id="card-sono" style="display:none">
+              <div class="well-icon">😴</div>
+              <div class="well-val" id="stat-sono">---</div>
+              <div class="well-sub" id="stat-sono-sub">---</div>
+            </div>
+            <div class="well-card" id="card-hrv" style="display:none">
+              <div class="well-icon">💚</div>
+              <div class="well-val" id="stat-hrv">---</div>
+              <div class="well-sub">HRV ms</div>
+            </div>
+            <div class="well-card" id="card-restinghr" style="display:none">
+              <div class="well-icon">❤️</div>
+              <div class="well-val" id="stat-restinghr">---</div>
+              <div class="well-sub">FC rep. bpm</div>
+            </div>
+            <div class="well-card" id="card-spo2" style="display:none">
+              <div class="well-icon">🩸</div>
+              <div class="well-val" id="stat-spo2">---</div>
+              <div class="well-sub">SpO2 %</div>
+            </div>
+            <div class="well-card" id="card-weight" style="display:none">
+              <div class="well-icon">⚖️</div>
+              <div class="well-val" id="stat-weight">---</div>
+              <div class="well-sub" id="stat-wpkg">W/kg</div>
+            </div>
+          </div>
+        </div>
 
-  <div class="section-label">Últimos Treinos</div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Data</th><th>Tipo</th><th>Duração</th>
-          <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RPE</th><th>Estado</th>
-        </tr>
-      </thead>
-      <tbody id="history-tbody">
-        <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar...</td></tr>
-      </tbody>
-    </table>
-  </div>
+        <!-- ANÁLISE IA -->
+        <div id="analise-box" class="analysis-box" style="display:none;">
+          <div class="analysis-lbl">🧠 Análise do Treinador IA</div>
+          <div id="analise-geral" class="analysis-geral"></div>
+          <div id="analise-recomendacao" class="analysis-rec"></div>
+        </div>
 
-  <div class="mywhoosh-section">
-    <div class="mywhoosh-header">
-      <div class="section-label" style="margin:0">Treinos no MyWhoosh</div>
-      <button id="btn-refresh-mywhoosh" class="btn-refresh" onclick="loadMyWhooshWorkouts()">🔄 Actualizar</button>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Nome do Treino</th>
-            <th style="width:80px;text-align:center">Duração</th>
-            <th style="width:60px;text-align:center">TSS</th>
-            <th style="width:100px;text-align:right">Acção</th>
-          </tr>
-        </thead>
-        <tbody id="mywhoosh-tbody">
-          <tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">Clica em "Actualizar" para carregar</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
+        <!-- GRID 9 TREINOS -->
+        <div class="section-label" style="margin-top:28px">Todos os treinos</div>
+        <div class="workouts-grid" id="recommendations-grid">
+          <div class="empty-state">
+            <div class="empty-icon">🤖</div>
+            <p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p>
+          </div>
+        </div>
 
-  <!-- Modal confirmação -->
-  <div id="modal-confirm" class="modal-overlay" style="display:none;">
-    <div class="modal-box">
-      <div class="modal-title">🗑️ Eliminar treino?</div>
-      <div class="modal-sub" id="modal-workout-name"></div>
-      <div class="modal-btns">
-        <button class="modal-btn-cancel" onclick="closeModal()">Cancelar</button>
-        <button class="modal-btn-confirm" id="modal-btn-confirm">Eliminar</button>
-      </div>
-    </div>
-  </div>
+        <!-- ÚLTIMOS TREINOS -->
+        <div class="section-label">Últimos Treinos</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th><th>Tipo</th><th>Duração</th>
+                <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RPE</th><th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar...</td></tr>
+            </tbody>
+          </table>
+        </div>
 
+        <!-- MYWHOOSH -->
+        <div class="mywhoosh-section">
+          <div class="mywhoosh-header">
+            <div class="section-label" style="margin:0">Treinos no MyWhoosh</div>
+            <button id="btn-refresh-mywhoosh" class="btn-refresh" onclick="loadMyWhooshWorkouts()">🔄 Actualizar</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome do Treino</th>
+                  <th style="width:80px;text-align:center">Duração</th>
+                  <th style="width:60px;text-align:center">TSS</th>
+                  <th style="width:100px;text-align:right">Acção</th>
+                </tr>
+              </thead>
+              <tbody id="mywhoosh-tbody">
+                <tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">Clica em "Actualizar" para carregar</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-  <div style="margin-top:32px;">
-    <div class="section-label">Modelos de IA disponíveis</div>
-    <div class="models-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Modelo</th>
-            <th>Provider</th>
-            <th>Limite diário</th>
-            <th>Velocidade</th>
-            <th>Qualidade para ciclismo</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash</td>
-            <td style="color:var(--text-2)">Google</td>
-            <td>250 req/dia</td>
-            <td>⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐⭐</td>
-          </tr>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash-Lite</td>
-            <td style="color:var(--text-2)">Google</td>
-            <td>1.000 req/dia</td>
-            <td>⚡⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐</td>
-          </tr>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Groq — Llama 4 Scout</td>
-            <td style="color:var(--text-2)">Groq</td>
-            <td>1.000 req/dia</td>
-            <td>⚡⚡⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐</td>
-          </tr>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Groq — GPT-OSS 120B</td>
-            <td style="color:var(--text-2)">Groq</td>
-            <td>1.000 req/dia</td>
-            <td>⚡⚡⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐⭐</td>
-          </tr>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Mistral Small</td>
-            <td style="color:var(--text-2)">Mistral</td>
-            <td>500 req/dia</td>
-            <td>⚡⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐</td>
-          </tr>
-          <tr>
-            <td style="color:var(--amber);font-weight:500">Cerebras — GPT-OSS 120B</td>
-            <td style="color:var(--text-2)">Cerebras</td>
-            <td>Sem limite fixo</td>
-            <td>⚡⚡⚡⚡⚡</td>
-            <td>⭐⭐⭐⭐⭐</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
+        <!-- MODELOS IA -->
+        <div style="margin-top:28px;">
+          <div class="section-label">Modelos de IA disponíveis</div>
+          <div class="models-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Modelo</th><th>Provider</th><th>Limite diário</th>
+                  <th>Velocidade</th><th>Qualidade para ciclismo</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash</td><td style="color:var(--text-2)">Google</td><td>250 req/dia</td><td>⚡⚡⚡</td><td>⭐⭐⭐⭐⭐</td></tr>
+                <tr><td style="color:var(--amber);font-weight:500">Gemini 2.5 Flash-Lite</td><td style="color:var(--text-2)">Google</td><td>1.000 req/dia</td><td>⚡⚡⚡⚡</td><td>⭐⭐⭐⭐</td></tr>
+                <tr><td style="color:var(--amber);font-weight:500">Groq — Llama 4 Scout</td><td style="color:var(--text-2)">Groq</td><td>1.000 req/dia</td><td>⚡⚡⚡⚡⚡</td><td>⭐⭐⭐⭐</td></tr>
+                <tr><td style="color:var(--amber);font-weight:500">Groq — GPT-OSS 120B</td><td style="color:var(--text-2)">Groq</td><td>1.000 req/dia</td><td>⚡⚡⚡⚡⚡</td><td>⭐⭐⭐⭐⭐</td></tr>
+                <tr><td style="color:var(--amber);font-weight:500">Mistral Small</td><td style="color:var(--text-2)">Mistral</td><td>500 req/dia</td><td>⚡⚡⚡⚡</td><td>⭐⭐⭐⭐</td></tr>
+                <tr><td style="color:var(--amber);font-weight:500">Cerebras — GPT-OSS 120B</td><td style="color:var(--text-2)">Cerebras</td><td>Sem limite fixo</td><td>⚡⚡⚡⚡⚡</td><td>⭐⭐⭐⭐⭐</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div> <!-- /dash-left -->
+
+      <!-- COLUNA DIREITA — PAINEL STICKY -->
+      <div class="dash-right">
+        <div class="right-panel">
+
+          <!-- TREINO RECOMENDADO -->
+          <div class="panel-section">
+            <div class="panel-label">⭐ Recomendado hoje</div>
+            <div id="rec-destacado">
+              <div class="rec-empty">
+                <div style="font-size:32px;margin-bottom:10px">🚴</div>
+                <div style="font-size:12px;color:var(--text-3)">Clica em "Analisar" para ver o treino recomendado</div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div> <!-- /dash-right -->
+
+    </div> <!-- /dashboard-layout -->
 
   </div> <!-- /tab-dashboard -->
 
   <!-- ══ TAB: FEATURES ══ -->
   <div id="tab-features" class="tab-panel">
 
-    <!-- SUB-SECÇÃO 1: MÉTRICAS -->
     <div class="section-label" style="margin-top:0">Métricas de Treino</div>
     <div class="feat-section">
       <div class="feat-section-title">Análise de Carga</div>
@@ -941,10 +1028,7 @@ canvas.feat-chart { width: 100% !important; }
       </div>
     </div>
 
-    <!-- SUB-SECÇÃO 2: GRÁFICOS -->
     <div class="section-label">Gráficos</div>
-
-    <!-- Gráfico CTL/ATL/TSB -->
     <div class="feat-section">
       <div class="chart-header">
         <div class="feat-section-title" style="margin:0">CTL / ATL / TSB</div>
@@ -956,38 +1040,25 @@ canvas.feat-chart { width: 100% !important; }
       </div>
       <canvas id="chart-fitness" class="feat-chart" height="180"></canvas>
     </div>
-
-    <!-- Gráfico distribuição de zonas -->
     <div class="feat-section">
       <div class="feat-section-title">Distribuição de Zonas — Últimas 4 semanas</div>
       <canvas id="chart-zones" class="feat-chart" height="140"></canvas>
     </div>
-
-    <!-- Gráfico monotonia (tendência 4 semanas) -->
     <div class="feat-section">
       <div class="feat-section-title">Monotonia de Treino — Tendência 4 semanas</div>
       <canvas id="chart-monotony" class="feat-chart" height="120"></canvas>
     </div>
-
-    <!-- Gráfico evolução FTP/eFTP -->
     <div class="feat-section">
       <div class="feat-section-title">Evolução FTP / eFTP</div>
       <canvas id="chart-ftp" class="feat-chart" height="120"></canvas>
       <div id="chart-ftp-empty" style="text-align:center;color:var(--text-3);font-size:12px;padding:20px 0;display:none">Dados insuficientes para mostrar evolução</div>
     </div>
 
-    <!-- SUB-SECÇÃO 3: IA & ANÁLISE -->
     <div class="section-label">IA &amp; Análise</div>
-
-    <!-- Histórico de análises IA -->
     <div class="feat-section">
       <div class="feat-section-title">Histórico de Análises IA</div>
-      <div id="feat-ai-history">
-        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">A carregar...</div>
-      </div>
+      <div id="feat-ai-history"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">A carregar...</div></div>
     </div>
-
-    <!-- Calendário semanal -->
     <div class="feat-section">
       <div class="feat-section-title">Semana de Treino</div>
       <div class="cal-nav">
@@ -997,30 +1068,34 @@ canvas.feat-chart { width: 100% !important; }
       </div>
       <div class="cal-grid" id="cal-grid"></div>
     </div>
-
-    <!-- Comparação planeado vs executado -->
     <div class="feat-section">
       <div class="feat-section-title">Planeado vs Executado</div>
-      <div id="feat-compare">
-        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div>
-      </div>
+      <div id="feat-compare"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div></div>
     </div>
-
-    <!-- Previsão TSB 7 dias -->
     <div class="feat-section">
       <div class="feat-section-title">Previsão TSB — Próximos 7 dias</div>
       <div style="font-size:11px;color:var(--text-3);margin-bottom:8px">Baseado no treino recomendado hoje + padrão habitual</div>
-      <div id="feat-tsb-forecast">
-        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div>
-      </div>
+      <div id="feat-tsb-forecast"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div></div>
     </div>
 
   </div> <!-- /tab-features -->
 
+  <!-- Modal confirmação -->
+  <div id="modal-confirm" class="modal-overlay" style="display:none;">
+    <div class="modal-box">
+      <div class="modal-title">🗑️ Eliminar treino?</div>
+      <div class="modal-sub" id="modal-workout-name"></div>
+      <div class="modal-btns">
+        <button class="modal-btn-cancel" onclick="closeModal()">Cancelar</button>
+        <button class="modal-btn-confirm" id="modal-btn-confirm">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
 </main>
 
 <footer>
-  <p>🚴 Treino App v39 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v40 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 

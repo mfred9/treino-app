@@ -282,6 +282,7 @@ function updateStatsUI() {
 
   // ── Cards de Wellness ────────────────────────────────────────────────────────
   const w = appState.wellnessData;
+  const wellnessRow = document.getElementById('wellness-row');
 
   // Sono
   const cardSono = document.getElementById('card-sono');
@@ -342,6 +343,11 @@ function updateStatsUI() {
     }
   } else {
     cardWeight.style.display = 'none';
+  }
+  // Mostrar/esconder wellness-row completa
+  if (wellnessRow) {
+    const anyWellness = (w && (w.sleepSecs || w.sleepScore || w.hrv || w.restingHR || w.spO2)) || weightVal;
+    wellnessRow.style.display = anyWellness ? '' : 'none';
   }
 }
 
