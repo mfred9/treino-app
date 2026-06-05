@@ -276,6 +276,7 @@ function toFrontend(workout, intervals, ftp, index, justificacao = '') {
     title: workout.tipo,
     description: buildDescription(workout, intervals),
     justificacao,
+    explicacao_blocos: workout.explicacao_blocos || '',
     duration: total,
     power: avgPow,
     tss,
@@ -455,11 +456,14 @@ REGRAS OBRIGATÓRIAS:
 GUIA POR TREINO:
 ${tiposInfo}
 
+7. EXPLICAÇÃO DOS BLOCOS: para cada treino, inclui um campo "explicacao_blocos" com 1-2 frases que expliquem a lógica dos intervalos específicos gerados — porquê esse número de repetições, essa duração, essa intensidade.
+
 RESPONDE APENAS COM JSON VÁLIDO, sem texto antes ou depois:
 {
   "treinos": [
     {
       "tipo": "${tipos[0]}",
+      "explicacao_blocos": "3 blocos de 15min porque permitem acumular tempo significativo em sweet spot sem fadiga excessiva. A progressão de potência (88%→92%→94%) simula a fadiga acumulada de corrida XCO.",
       "aquecimento": [
         {"duracao": 3, "zona": "z1_recovery"},
         {"duracao": 3, "zona": "z2_endurance"},

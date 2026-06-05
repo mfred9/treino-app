@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v36 - Dashboard Inteligente</title>
+<title>Treino App v38 - Dashboard Inteligente</title>
 <style>
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -533,6 +533,184 @@ footer {
   margin-top: 32px;
 }
 
+/* ── TABS ── */
+.tab-nav {
+  display: flex; gap: 4px;
+  border-bottom: 0.5px solid var(--border);
+  padding: 0 20px;
+  background: var(--bg);
+  position: sticky; top: 57px; z-index: 90;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.tab-btn {
+  background: none; border: none;
+  padding: 10px 16px;
+  font-size: 12px; font-weight: 500;
+  color: var(--text-3); cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.tab-btn:hover  { color: var(--text-2); }
+.tab-btn.active { color: var(--amber); border-bottom-color: var(--amber); }
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ── FEATURES — sub-secções ── */
+.feat-section {
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.feat-section-title {
+  font-size: 11px; font-weight: 500;
+  color: var(--text-2);
+  text-transform: uppercase; letter-spacing: 0.8px;
+  margin-bottom: 14px;
+  display: flex; align-items: center; gap: 8px;
+}
+.feat-section-title::before {
+  content: '';
+  width: 3px; height: 14px;
+  background: var(--amber);
+  border-radius: 2px;
+}
+
+/* ── MÉTRICAS RÁPIDAS (cards nº1, 2, 3) ── */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.metric-card {
+  background: var(--bg-card2);
+  border: 0.5px solid var(--border-dim);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+.metric-lbl { font-size: 9px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 6px; }
+.metric-val { font-size: 22px; font-weight: 500; color: var(--text-1); line-height: 1; }
+.metric-val.amber { color: var(--amber); }
+.metric-val.green { color: #4ade80; }
+.metric-val.red   { color: #f87171; }
+.metric-sub { font-size: 10px; color: var(--text-3); margin-top: 4px; }
+
+/* ── GRÁFICOS ── */
+.chart-header {
+  display: flex; align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px; flex-wrap: wrap; gap: 8px;
+}
+.chart-title { font-size: 12px; font-weight: 500; color: var(--text-2); }
+select.chart-select {
+  background: var(--bg-card2);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 11px; padding: 4px 22px 4px 8px;
+  outline: none; cursor: pointer;
+  font-family: inherit; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.3)' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 6px center;
+}
+select.chart-select option { background: #1a1a24; }
+canvas.feat-chart { width: 100% !important; }
+
+/* ── CALENDÁRIO SEMANAL ── */
+.cal-nav {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 12px;
+}
+.cal-nav-btn {
+  background: var(--bg-card2); border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px; font-size: 12px;
+  color: var(--text-2); cursor: pointer;
+}
+.cal-nav-btn:hover { background: rgba(255,255,255,0.07); }
+.cal-title { font-size: 12px; color: var(--text-2); font-weight: 500; flex: 1; text-align: center; }
+.cal-grid {
+  display: grid; grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.cal-day {
+  background: var(--bg-card2);
+  border: 0.5px solid var(--border-dim);
+  border-radius: var(--radius-sm);
+  padding: 8px 6px; min-height: 80px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.cal-day.today { border-color: var(--amber-border); background: var(--amber-dim); }
+.cal-day-name { font-size: 9px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.5px; }
+.cal-day-num  { font-size: 14px; font-weight: 500; color: var(--text-2); }
+.cal-day.today .cal-day-num { color: var(--amber); }
+.cal-workout {
+  font-size: 9px; padding: 2px 5px;
+  border-radius: 4px; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cal-workout.done { background: rgba(74,222,128,0.12); color: #86efac; }
+.cal-workout.rest { background: rgba(255,255,255,0.04); color: var(--text-3); }
+
+/* ── HISTÓRICO IA ── */
+.ai-history-item {
+  background: var(--bg-card2);
+  border: 0.5px solid var(--border-dim);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+.ai-history-header {
+  display: flex; justify-content: space-between;
+  align-items: center; margin-bottom: 6px;
+}
+.ai-history-date { font-size: 10px; color: var(--text-3); }
+.ai-history-rec  {
+  font-size: 11px; font-weight: 500;
+  color: var(--amber);
+  background: var(--amber-dim);
+  border: 0.5px solid var(--amber-border);
+  padding: 2px 8px; border-radius: 10px;
+}
+.ai-history-just { font-size: 11px; color: var(--text-3); line-height: 1.6; }
+
+/* ── COMPARAÇÃO ── */
+.compare-row {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 10px; margin-bottom: 8px;
+}
+.compare-col { }
+.compare-lbl { font-size: 9px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+.compare-val { font-size: 13px; color: var(--text-2); }
+.compare-delta {
+  font-size: 11px; padding: 2px 7px;
+  border-radius: 6px; display: inline-block; margin-top: 4px;
+}
+.compare-delta.ok   { background: rgba(74,222,128,0.1);  color: #86efac; }
+.compare-delta.warn { background: rgba(251,191,36,0.1);  color: #fcd34d; }
+.compare-delta.bad  { background: rgba(239,68,68,0.1);   color: #fca5a5; }
+
+/* ── PREVISÃO TSB ── */
+.tsb-forecast {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+}
+.tsb-day {
+  background: var(--bg-card2);
+  border: 0.5px solid var(--border-dim);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px; text-align: center; flex: 1; min-width: 60px;
+}
+.tsb-day-name  { font-size: 9px; color: var(--text-3); margin-bottom: 4px; }
+.tsb-day-val   { font-size: 15px; font-weight: 500; }
+.tsb-day-val.positive { color: #4ade80; }
+.tsb-day-val.neutral  { color: var(--text-2); }
+.tsb-day-val.negative { color: #f87171; }
+
 /* ── RESPONSIVE ── */
 @media (max-width: 500px) {
   header { padding: 12px 14px; }
@@ -542,6 +720,9 @@ footer {
   .rec-title{ font-size: 17px; }
   .rec-meta { gap: 14px; }
   .btn-row  { flex-direction: column; }
+  .cal-grid { grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .cal-day  { padding: 5px 3px; min-height: 60px; }
+  .compare-row { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -558,7 +739,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">🚴 Treino App v36</div>
+      <div class="header-title">🚴 Treino App v38</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
     <div class="header-controls">
@@ -609,8 +790,17 @@ footer {
   </div>
 </div>
 
+<!-- TAB NAV -->
+<nav class="tab-nav">
+  <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
+  <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
+</nav>
+
 <main>
   <div id="alert-container"></div>
+
+  <!-- ══ TAB: DASHBOARD ══ -->
+  <div id="tab-dashboard" class="tab-panel active">
 
   <div class="section-label">Estado actual</div>
   <div class="stats-grid">
@@ -809,13 +999,118 @@ footer {
     </div>
   </div>
 
+  </div> <!-- /tab-dashboard -->
+
+  <!-- ══ TAB: FEATURES ══ -->
+  <div id="tab-features" class="tab-panel">
+
+    <!-- SUB-SECÇÃO 1: MÉTRICAS -->
+    <div class="section-label" style="margin-top:0">Métricas de Treino</div>
+    <div class="feat-section">
+      <div class="feat-section-title">Análise de Carga</div>
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <div class="metric-lbl">Dias desde treino intenso</div>
+          <div class="metric-val" id="feat-days-intense">---</div>
+          <div class="metric-sub">IF &gt; 0.88 (sweet spot+)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-lbl">Carga semanal vs semana anterior</div>
+          <div class="metric-val" id="feat-load-delta">---</div>
+          <div class="metric-sub" id="feat-load-delta-sub">TSS esta semana vs anterior</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-lbl">Monotonia de treino</div>
+          <div class="metric-val" id="feat-monotony">---</div>
+          <div class="metric-sub" id="feat-monotony-sub">Últimas 4 semanas</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB-SECÇÃO 2: GRÁFICOS -->
+    <div class="section-label">Gráficos</div>
+
+    <!-- Gráfico CTL/ATL/TSB -->
+    <div class="feat-section">
+      <div class="chart-header">
+        <div class="feat-section-title" style="margin:0">CTL / ATL / TSB</div>
+        <select class="chart-select" id="chart-fitness-days" onchange="renderFitnessChart()">
+          <option value="30">30 dias</option>
+          <option value="60">60 dias</option>
+          <option value="90">90 dias</option>
+        </select>
+      </div>
+      <canvas id="chart-fitness" class="feat-chart" height="180"></canvas>
+    </div>
+
+    <!-- Gráfico distribuição de zonas -->
+    <div class="feat-section">
+      <div class="feat-section-title">Distribuição de Zonas — Últimas 4 semanas</div>
+      <canvas id="chart-zones" class="feat-chart" height="140"></canvas>
+    </div>
+
+    <!-- Gráfico monotonia (tendência 4 semanas) -->
+    <div class="feat-section">
+      <div class="feat-section-title">Monotonia de Treino — Tendência 4 semanas</div>
+      <canvas id="chart-monotony" class="feat-chart" height="120"></canvas>
+    </div>
+
+    <!-- Gráfico evolução FTP/eFTP -->
+    <div class="feat-section">
+      <div class="feat-section-title">Evolução FTP / eFTP</div>
+      <canvas id="chart-ftp" class="feat-chart" height="120"></canvas>
+      <div id="chart-ftp-empty" style="text-align:center;color:var(--text-3);font-size:12px;padding:20px 0;display:none">Dados insuficientes para mostrar evolução</div>
+    </div>
+
+    <!-- SUB-SECÇÃO 3: IA & ANÁLISE -->
+    <div class="section-label">IA &amp; Análise</div>
+
+    <!-- Histórico de análises IA -->
+    <div class="feat-section">
+      <div class="feat-section-title">Histórico de Análises IA</div>
+      <div id="feat-ai-history">
+        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">A carregar...</div>
+      </div>
+    </div>
+
+    <!-- Calendário semanal -->
+    <div class="feat-section">
+      <div class="feat-section-title">Semana de Treino</div>
+      <div class="cal-nav">
+        <button class="cal-nav-btn" onclick="calNav(-1)">‹</button>
+        <div class="cal-title" id="cal-title">—</div>
+        <button class="cal-nav-btn" onclick="calNav(+1)">›</button>
+      </div>
+      <div class="cal-grid" id="cal-grid"></div>
+    </div>
+
+    <!-- Comparação planeado vs executado -->
+    <div class="feat-section">
+      <div class="feat-section-title">Planeado vs Executado</div>
+      <div id="feat-compare">
+        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div>
+      </div>
+    </div>
+
+    <!-- Previsão TSB 7 dias -->
+    <div class="feat-section">
+      <div class="feat-section-title">Previsão TSB — Próximos 7 dias</div>
+      <div style="font-size:11px;color:var(--text-3);margin-bottom:8px">Baseado no treino recomendado hoje + padrão habitual</div>
+      <div id="feat-tsb-forecast">
+        <div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div>
+      </div>
+    </div>
+
+  </div> <!-- /tab-features -->
+
 </main>
 
 <footer>
-  <p>🚴 Treino App v36 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v38 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

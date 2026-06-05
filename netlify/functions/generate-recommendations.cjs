@@ -233,7 +233,7 @@ function toFrontend(workout, intervals, ftp, index, justificacao = '') {
     'VO2 Max':'vo2max','Anaerobic':'anaerobic','Sprint':'sprint'
   };
   return { id: index + 1, type: typeMap[workout.tipo] || 'endurance', title: workout.tipo,
-    description: buildDescription(workout, intervals), justificacao, duration: total,
+    description: buildDescription(workout, intervals), justificacao, explicacao_blocos: workout.explicacao_blocos || '', duration: total,
     power: avgPow, tss, intensity: avgInt, rawIntervals: intervals };
 }
 
@@ -338,6 +338,8 @@ REGRAS OBRIGATÓRIAS:
 
 GUIA POR TREINO:
 ${tiposInfo}
+
+7. EXPLICAÇÃO DOS BLOCOS: inclui "explicacao_blocos" em cada treino com 1-2 frases sobre a lógica dos intervalos específicos gerados.
 
 RESPONDE APENAS COM JSON VÁLIDO:
 {"treinos":[{"tipo":"${tipos[0]}","aquecimento":[{"duracao":3,"zona":"z1_recovery"},{"duracao":3,"zona":"z2_endurance"},{"duracao":2,"zona":"z3_tempo"}],"arrefecimento":[{"duracao":3,"zona":"z2_endurance"},{"duracao":2,"zona":"z1_recovery"}],"duracao_total":${duration},"blocos":[{"duracao":10,"zona":"z4_sweetspot","descanso":2},{"duracao":10,"zona":"z4_sweetspot","descanso":0}]}]}`;

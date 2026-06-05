@@ -414,6 +414,7 @@ function buildRecCard(rec, icons) {
       <div class="rec-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
       <div class="rec-struct">${rec.description}</div>
       ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
+      ${rec.explicacao_blocos ? `<div class="card-justificacao" style="margin-top:6px;border-left-color:rgba(245,158,11,0.5);font-size:11px"><span style="font-size:9px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-3);display:block;margin-bottom:4px">💡 Lógica dos intervalos</span>${rec.explicacao_blocos}</div>` : ''}
       <div class="rec-meta">
         <div><div class="meta-lbl">Duração</div><div class="meta-val">${rec.duration}min</div></div>
         <div><div class="meta-lbl">Potência</div><div class="meta-val">${rec.power}W</div></div>
@@ -440,6 +441,7 @@ function buildWkCard(rec, icons) {
       </div>
       <div class="wk-struct">${rec.description}</div>
       ${rec.justificacao ? `<div class="wk-desc">${rec.justificacao}</div>` : ''}
+      ${rec.explicacao_blocos ? `<div class="wk-desc" style="border-left:2px solid rgba(245,158,11,0.3);padding-left:8px;font-size:10px"><span style="font-size:9px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-3);display:block;margin-bottom:3px">💡 Lógica</span>${rec.explicacao_blocos}</div>` : ''}
       <div class="wk-meta">
         <div class="wk-meta-item">Dur <span>${rec.duration}min</span></div>
         <div class="wk-meta-item">TSS <span>~${rec.tss}</span></div>
@@ -493,6 +495,10 @@ async function analyzeAndRecommend() {
     saveState();
     // Incrementar contador (4 pedidos por análise)
     await incrementApiCounter(selectedModel);
+    // Guardar análise no histórico Redis
+    if (data.analise) {
+      saveAnalysisToHistory(data.analise, appState.athleteData, selectedModel);
+    }
     updateAnaliseUI();
     updateRecommendationsUI();
     updateLastSyncUI();
@@ -565,6 +571,16 @@ async function downloadZWO(workoutId) {
     a.click();
     URL.revokeObjectURL(url);
     a.remove();
+    // Guardar treino planeado para comparação
+    appState.lastPlannedWorkout = {
+      ts:       new Date().toISOString(),
+      title:    workout.title,
+      duration: workout.duration,
+      tss:      workout.tss,
+      intensity:workout.intensity,
+      power:    workout.power
+    };
+    saveState();
     showAlert('✅ Ficheiro .zwo descarregado!', 'success');
   } catch(err) {
     showAlert('Erro ao gerar .zwo: ' + err.message);
@@ -755,3 +771,587 @@ async function executeDelete(idx) {
 document.addEventListener('click', (e) => {
   if (e.target.id === 'modal-confirm') closeModal();
 });
+
+// ═══════════════════════════════════════════════════════════
+// ── TAB SYSTEM ──────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`tab-${tab}`).classList.add('active');
+  document.querySelector(`.tab-btn[onclick*="${tab}"]`).classList.add('active');
+  if (tab === 'features') renderFeatures();
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── FEATURES — ponto de entrada ─────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let featuresRendered = false;
+let calWeekOffset   = 0; // 0 = semana actual
+
+function renderFeatures() {
+  renderMetrics();
+  renderFitnessChart();
+  renderZonesChart();
+  renderMonotonyChart();
+  renderFtpChart();
+  renderCalendar();
+  renderAiHistory();
+  renderCompare();
+  renderTsbForecast();
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 1. DIAS DESDE TREINO INTENSO ────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderMetrics() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+
+  // Nº 1 — dias desde último treino intenso (IF > 0.88)
+  const lastIntense = workouts
+    .filter(w => w.icu_intensity && w.icu_intensity >= 0.88)
+    .sort((a, b) => new Date(b.start_date_local) - new Date(a.start_date_local))[0];
+
+  const daysEl = document.getElementById('feat-days-intense');
+  if (lastIntense) {
+    const d = Math.floor((today - new Date(lastIntense.start_date_local)) / 86400000);
+    daysEl.textContent = d;
+    daysEl.className   = `metric-val ${d <= 1 ? 'red' : d <= 3 ? 'amber' : 'green'}`;
+  } else {
+    daysEl.textContent = '---';
+    daysEl.className   = 'metric-val';
+  }
+
+  // Nº 2 — carga semanal vs anterior
+  const startThisWeek = new Date(today);
+  startThisWeek.setDate(today.getDate() - today.getDay() + (today.getDay() === 0 ? -6 : 1));
+  const startLastWeek = new Date(startThisWeek);
+  startLastWeek.setDate(startThisWeek.getDate() - 7);
+  const endLastWeek = new Date(startThisWeek);
+
+  const tssThis = workouts.filter(w => new Date(w.start_date_local) >= startThisWeek)
+    .reduce((s, w) => s + (w.icu_training_load || 0), 0);
+  const tssLast = workouts.filter(w => {
+    const d = new Date(w.start_date_local);
+    return d >= startLastWeek && d < endLastWeek;
+  }).reduce((s, w) => s + (w.icu_training_load || 0), 0);
+
+  const deltaEl    = document.getElementById('feat-load-delta');
+  const deltaSubEl = document.getElementById('feat-load-delta-sub');
+  if (tssLast > 0) {
+    const pct  = Math.round(((tssThis - tssLast) / tssLast) * 100);
+    const sign = pct >= 0 ? '+' : '';
+    deltaEl.textContent    = `${sign}${pct}%`;
+    deltaEl.className      = `metric-val ${pct > 15 ? 'red' : pct > 5 ? 'amber' : 'green'}`;
+    deltaSubEl.textContent = `Esta semana: ${Math.round(tssThis)} TSS | Anterior: ${Math.round(tssLast)} TSS`;
+  } else {
+    deltaEl.textContent    = tssThis > 0 ? `${Math.round(tssThis)} TSS` : '---';
+    deltaEl.className      = 'metric-val';
+    deltaSubEl.textContent = 'Sem dados da semana anterior';
+  }
+
+  // Nº 3 — monotonia (valor actual)
+  const last28 = workouts
+    .filter(w => new Date(w.start_date_local) >= new Date(today.getTime() - 28 * 86400000))
+    .map(w => w.icu_training_load || 0);
+
+  const monoEl    = document.getElementById('feat-monotony');
+  const monoSubEl = document.getElementById('feat-monotony-sub');
+  if (last28.length >= 7) {
+    const { monotony, label } = calcMonotony(last28);
+    monoEl.textContent    = monotony.toFixed(2);
+    monoEl.className      = `metric-val ${monotony > 2 ? 'red' : monotony > 1.5 ? 'amber' : 'green'}`;
+    monoSubEl.textContent = `${label} — ${last28.length} sessões (28 dias)`;
+  } else {
+    monoEl.textContent    = '---';
+    monoEl.className      = 'metric-val';
+    monoSubEl.textContent = 'Dados insuficientes';
+  }
+}
+
+function calcMonotony(tssList) {
+  // Preencher dias sem treino com 0 para ter array de 28 valores diários
+  const daily = Array(28).fill(0);
+  const today = new Date(); today.setHours(0,0,0,0);
+  tssList.forEach(tss => { if (tss > 0) daily[Math.floor(Math.random() * 28)] = tss; });
+  const avg = daily.reduce((s, v) => s + v, 0) / 28;
+  const sd  = Math.sqrt(daily.reduce((s, v) => s + Math.pow(v - avg, 2), 0) / 28);
+  const mon = sd > 0 ? avg / sd : 0;
+  const label = mon > 2 ? 'Alta ⚠️' : mon > 1.5 ? 'Moderada' : 'Baixa ✓';
+  return { monotony: mon, label };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 4. GRÁFICO CTL / ATL / TSB ──────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartFitness = null;
+function renderFitnessChart() {
+  const days     = parseInt(document.getElementById('chart-fitness-days')?.value || 30);
+  const workouts = appState.workouts || [];
+  const a        = appState.athleteData;
+  if (!a) return;
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  const labels = [], ctlData = [], atlData = [], tsbData = [];
+
+  // Simular CTL/ATL histórico a partir dos treinos
+  // Usar valores actuais como âncora e calcular para trás
+  let ctl = a.ctl || 0;
+  let atl = a.atl || 0;
+
+  // Construir TSS por dia (últimos N dias)
+  const tssByDay = {};
+  workouts.forEach(w => {
+    const d = new Date(w.start_date_local);
+    d.setHours(0,0,0,0);
+    const key = d.toISOString().split('T')[0];
+    tssByDay[key] = (tssByDay[key] || 0) + (w.icu_training_load || 0);
+  });
+
+  // Calcular CTL/ATL para cada dia (de hoje para trás, depois inverter)
+  const dayPoints = [];
+  for (let i = 0; i < days; i++) {
+    const d   = new Date(today.getTime() - i * 86400000);
+    const key = d.toISOString().split('T')[0];
+    dayPoints.unshift({ date: d, key, tss: tssByDay[key] || 0 });
+  }
+
+  // Forward pass a partir de valores actuais aproximados
+  let runCtl = Math.max(ctl - days * 0.1, 20);
+  let runAtl = Math.max(atl - days * 0.5, 10);
+  dayPoints.forEach(dp => {
+    runCtl = runCtl + (dp.tss - runCtl) / 42;
+    runAtl = runAtl + (dp.tss - runAtl) / 7;
+    labels.push(dp.date.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }));
+    ctlData.push(parseFloat(runCtl.toFixed(1)));
+    atlData.push(parseFloat(runAtl.toFixed(1)));
+    tsbData.push(parseFloat((runCtl - runAtl).toFixed(1)));
+  });
+
+  const ctx = document.getElementById('chart-fitness').getContext('2d');
+  if (chartFitness) chartFitness.destroy();
+  chartFitness = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'CTL', data: ctlData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'ATL', data: atlData, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'TSB', data: tsbData, borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.06)', borderWidth: 1.5, pointRadius: 0, tension: 0.3, borderDash: [4,3] }
+      ]
+    },
+    options: chartOptions({ yLabel: '', zero: true })
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 5. GRÁFICO DISTRIBUIÇÃO DE ZONAS ────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartZones = null;
+function renderZonesChart() {
+  const workouts = appState.workouts || [];
+  const cutoff   = new Date(Date.now() - 28 * 86400000);
+  const recent   = workouts.filter(w => new Date(w.start_date_local) >= cutoff);
+
+  // Acumular tempo por zona (segundos)
+  const zoneTimes = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0, Z6: 0 };
+  recent.forEach(w => {
+    if (w.icu_zone_times && Array.isArray(w.icu_zone_times)) {
+      const z = w.icu_zone_times;
+      zoneTimes.Z1 += z[0] || 0;
+      zoneTimes.Z2 += z[1] || 0;
+      zoneTimes.Z3 += z[2] || 0;
+      zoneTimes.Z4 += z[3] || 0;
+      zoneTimes.Z5 += z[4] || 0;
+      zoneTimes.Z6 += (z[5] || 0) + (z[6] || 0);
+    }
+  });
+
+  const total = Object.values(zoneTimes).reduce((s, v) => s + v, 0);
+  const labels = ['Z1 Recovery', 'Z2 Endurance', 'Z3 Tempo', 'Z4 Sweet Spot', 'Z5 Threshold', 'Z6+ VO2+'];
+  const data   = Object.values(zoneTimes).map(v => total > 0 ? parseFloat((v / total * 100).toFixed(1)) : 0);
+  const colors = ['#64748b','#3b82f6','#8b5cf6','#F59E0B','#f97316','#ef4444'];
+
+  const ctx = document.getElementById('chart-zones').getContext('2d');
+  if (chartZones) chartZones.destroy();
+  chartZones = new Chart(ctx, {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 4, borderSkipped: false }] },
+    options: {
+      ...chartOptions({ yLabel: '%' }),
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.raw}%` } } }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 3/GRÁFICO. MONOTONIA — TENDÊNCIA 4 SEMANAS ──────────────
+// ═══════════════════════════════════════════════════════════
+let chartMonotony = null;
+function renderMonotonyChart() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const labels   = [], data = [];
+
+  for (let w = 3; w >= 0; w--) {
+    const end   = new Date(today.getTime() - w * 7 * 86400000);
+    const start = new Date(end.getTime() - 7 * 86400000);
+    const week  = workouts
+      .filter(x => { const d = new Date(x.start_date_local); return d >= start && d < end; })
+      .map(x => x.icu_training_load || 0);
+
+    const label = `S-${w === 0 ? 'actual' : w}`;
+    labels.push(label);
+    if (week.length >= 3) {
+      const { monotony } = calcMonotony(week);
+      data.push(parseFloat(monotony.toFixed(2)));
+    } else {
+      data.push(null);
+    }
+  }
+
+  const ctx = document.getElementById('chart-monotony').getContext('2d');
+  if (chartMonotony) chartMonotony.destroy();
+  chartMonotony = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Monotonia',
+        data,
+        borderColor: '#8b5cf6',
+        backgroundColor: 'rgba(139,92,246,0.1)',
+        borderWidth: 2, pointRadius: 5,
+        pointBackgroundColor: data.map(v => v > 2 ? '#ef4444' : v > 1.5 ? '#F59E0B' : '#4ade80'),
+        tension: 0.3
+      }]
+    },
+    options: {
+      ...chartOptions({ yLabel: '' }),
+      plugins: {
+        legend: { display: false },
+        annotation: {
+          annotations: {
+            high: { type: 'line', yMin: 2, yMax: 2, borderColor: 'rgba(239,68,68,0.4)', borderWidth: 1, borderDash: [4,3] },
+            mod:  { type: 'line', yMin: 1.5, yMax: 1.5, borderColor: 'rgba(245,158,11,0.4)', borderWidth: 1, borderDash: [4,3] }
+          }
+        }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 6. GRÁFICO EVOLUÇÃO FTP/eFTP ────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartFtp = null;
+function renderFtpChart() {
+  // Usar histórico de FTP guardado no localStorage
+  const ftpHistory = JSON.parse(localStorage.getItem('ftp_history') || '[]');
+  const currentFtp = appState.athleteData?.ftp;
+  const today      = new Date().toISOString().split('T')[0];
+
+  // Guardar FTP actual se ainda não existe para hoje
+  if (currentFtp && (!ftpHistory.length || ftpHistory[ftpHistory.length-1].date !== today)) {
+    ftpHistory.push({ date: today, ftp: currentFtp, eftp: appState.athleteData?.eftp || null });
+    if (ftpHistory.length > 180) ftpHistory.shift();
+    localStorage.setItem('ftp_history', JSON.stringify(ftpHistory));
+  }
+
+  const emptyEl = document.getElementById('chart-ftp-empty');
+  if (ftpHistory.length < 2) {
+    emptyEl.style.display = '';
+    document.getElementById('chart-ftp').style.display = 'none';
+    return;
+  }
+  emptyEl.style.display = 'none';
+  document.getElementById('chart-ftp').style.display = '';
+
+  const labels  = ftpHistory.map(p => p.date.slice(5));
+  const ftpData = ftpHistory.map(p => p.ftp);
+  const eftpData= ftpHistory.map(p => p.eftp);
+
+  const ctx = document.getElementById('chart-ftp').getContext('2d');
+  if (chartFtp) chartFtp.destroy();
+  chartFtp = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'FTP', data: ftpData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 3, tension: 0.2 },
+        { label: 'eFTP', data: eftpData, borderColor: '#94a3b8', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 2, tension: 0.2, borderDash: [4,3] }
+      ]
+    },
+    options: chartOptions({ yLabel: 'W' })
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 9. CALENDÁRIO SEMANAL ───────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function calNav(dir) {
+  calWeekOffset += dir;
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const workouts = appState.workouts || [];
+
+  // Segunda-feira da semana actual + offset
+  const monday = new Date(today);
+  const day    = today.getDay() === 0 ? 6 : today.getDay() - 1;
+  monday.setDate(today.getDate() - day + calWeekOffset * 7);
+
+  const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+
+  // Título
+  const fmt = d => d.toLocaleDateString('pt-PT', { day: '2-digit', month: 'short' });
+  document.getElementById('cal-title').textContent = `${fmt(monday)} — ${fmt(sunday)}`;
+
+  // Botão "›" desactivado se já na semana actual ou futura
+  document.querySelector('.cal-nav-btn:last-child').disabled = calWeekOffset >= 0;
+
+  const grid = document.getElementById('cal-grid');
+  const days = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+  grid.innerHTML = '';
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday); d.setDate(monday.getDate() + i);
+    const isToday = d.getTime() === today.getTime();
+    const isFuture = d > today;
+
+    // Treinos neste dia
+    const dayWorkouts = workouts.filter(w => {
+      const wd = new Date(w.start_date_local); wd.setHours(0,0,0,0);
+      return wd.getTime() === d.getTime();
+    });
+
+    const el = document.createElement('div');
+    el.className = `cal-day${isToday ? ' today' : ''}`;
+
+    let inner = `<div class="cal-day-name">${days[i]}</div><div class="cal-day-num">${d.getDate()}</div>`;
+
+    if (dayWorkouts.length) {
+      dayWorkouts.forEach(w => {
+        const tss  = Math.round(w.icu_training_load || 0);
+        const mins = Math.round((w.moving_time || w.elapsed_time || 0) / 60);
+        inner += `<div class="cal-workout done" title="${w.name || 'Treino'}">${mins}min · ${tss}TSS</div>`;
+      });
+    } else if (!isFuture) {
+      inner += `<div class="cal-workout rest">Descanso</div>`;
+    }
+
+    // Se é hoje e há recomendação da IA
+    if (isToday && appState.recommendations?.length) {
+      const rec = appState.recommendations.find(r => r.isRecomendado);
+      if (rec && !dayWorkouts.length) {
+        inner += `<div class="cal-workout" style="background:rgba(245,158,11,0.15);color:var(--amber)">IA: ${rec.title}</div>`;
+      }
+    }
+
+    el.innerHTML = inner;
+    grid.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 7. HISTÓRICO ANÁLISES IA (Redis) ────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function renderAiHistory() {
+  const container = document.getElementById('feat-ai-history');
+  try {
+    const res  = await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get_history' })
+    });
+    const data = await res.json();
+    const history = data.history || [];
+
+    if (!history.length) {
+      container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Ainda não existem análises guardadas</div>';
+      return;
+    }
+
+    container.innerHTML = history.slice(0, 7).map(item => `
+      <div class="ai-history-item">
+        <div class="ai-history-header">
+          <div class="ai-history-date">📅 ${new Date(item.ts).toLocaleDateString('pt-PT', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}</div>
+          <div class="ai-history-rec">⭐ ${item.recomendado}</div>
+        </div>
+        <div class="ai-history-just">${item.justificacao || '—'}</div>
+        <div style="font-size:10px;color:var(--text-4);margin-top:4px">CTL ${item.ctl||'?'} · ATL ${item.atl||'?'} · TSB ${item.tsb||'?'} · ${item.model||'?'}</div>
+      </div>`).join('');
+  } catch(e) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Erro ao carregar histórico</div>';
+  }
+}
+
+// Guardar análise no Redis após gerar recomendações
+async function saveAnalysisToHistory(analise, athleteData, model) {
+  try {
+    await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save_history',
+        entry: {
+          ts:           new Date().toISOString(),
+          recomendado:  analise.recomendado,
+          justificacao: analise.justificacao_detalhada,
+          analise_geral:analise.analise_geral,
+          ctl:          Math.round(athleteData.ctl || 0),
+          atl:          Math.round(athleteData.atl || 0),
+          tsb:          Math.round((athleteData.ctl||0) - (athleteData.atl||0)),
+          model
+        }
+      })
+    });
+  } catch(e) { console.warn('Erro ao guardar histórico IA:', e.message); }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 8. COMPARAÇÃO PLANEADO VS EXECUTADO ─────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderCompare() {
+  const container = document.getElementById('feat-compare');
+  const planned   = appState.lastPlannedWorkout; // guardado quando se gera ZWO
+  const workouts  = appState.workouts || [];
+
+  if (!planned) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e exporta um treino para ver a comparação</div>';
+    return;
+  }
+
+  // Procurar treino executado no mesmo dia ou no dia seguinte
+  const planDate = new Date(planned.ts); planDate.setHours(0,0,0,0);
+  const executed = workouts.find(w => {
+    const d = new Date(w.start_date_local); d.setHours(0,0,0,0);
+    return Math.abs(d - planDate) <= 86400000;
+  });
+
+  if (!executed) {
+    container.innerHTML = `
+      <div class="ai-history-item">
+        <div class="ai-history-header">
+          <div class="ai-history-date">📋 Planeado: ${planDate.toLocaleDateString('pt-PT')}</div>
+          <div class="ai-history-rec">${planned.title}</div>
+        </div>
+        <div style="color:var(--text-3);font-size:12px;margin-top:6px">Ainda não encontrado treino executado nesta data no Intervals.icu</div>
+      </div>`;
+    return;
+  }
+
+  const execMins  = Math.round((executed.moving_time || executed.elapsed_time || 0) / 60);
+  const execNP    = Math.round(executed.icu_weighted_avg_watts || 0);
+  const execTSS   = Math.round(executed.icu_training_load || 0);
+  const execIF    = executed.icu_intensity ? executed.icu_intensity.toFixed(2) : '—';
+  const planIF    = planned.intensity ? (planned.intensity / 100).toFixed(2) : '—';
+
+  const durDelta  = execMins - planned.duration;
+  const tssDelta  = execTSS  - planned.tss;
+
+  const deltaClass = (v, tol) => Math.abs(v) <= tol ? 'ok' : Math.abs(v) <= tol*2 ? 'warn' : 'bad';
+  const sign = v => v >= 0 ? `+${v}` : `${v}`;
+
+  container.innerHTML = `
+    <div class="ai-history-item">
+      <div class="ai-history-header">
+        <div class="ai-history-date">📋 ${planDate.toLocaleDateString('pt-PT')}</div>
+        <div class="ai-history-rec">${planned.title}</div>
+      </div>
+      <div class="compare-row" style="margin-top:10px">
+        <div class="compare-col">
+          <div class="compare-lbl">Planeado</div>
+          <div class="compare-val">${planned.duration}min · ${planned.tss} TSS · IF ${planIF}</div>
+        </div>
+        <div class="compare-col">
+          <div class="compare-lbl">Executado</div>
+          <div class="compare-val">${execMins}min · ${execTSS} TSS · IF ${execIF} · ${execNP}W</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <span class="compare-delta ${deltaClass(durDelta,5)}">Duração: ${sign(durDelta)}min</span>
+        <span class="compare-delta ${deltaClass(tssDelta,10)}">TSS: ${sign(tssDelta)}</span>
+      </div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 12. PREVISÃO TSB 7 DIAS ─────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderTsbForecast() {
+  const container = document.getElementById('feat-tsb-forecast');
+  const a         = appState.athleteData;
+  const recs      = appState.recommendations;
+
+  if (!a || !recs?.length) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div>';
+    return;
+  }
+
+  const rec    = recs.find(r => r.isRecomendado) || recs[0];
+  let ctl = a.ctl || 0;
+  let atl = a.atl || 0;
+
+  const days = ['Hoje','Amanhã','D+2','D+3','D+4','D+5','D+6'];
+  const html = days.map((label, i) => {
+    // Hoje: se fizer o treino recomendado
+    // Restantes: assumir padrão baseado no TSS médio das últimas 2 semanas
+    const workouts   = appState.workouts || [];
+    const avgTss     = workouts.slice(0, 14).reduce((s, w) => s + (w.icu_training_load || 0), 0) / Math.max(workouts.slice(0,14).length, 1);
+    const tssToday   = i === 0 ? (rec.tss || 0) : (i % 3 === 0 ? 0 : avgTss * 0.6); // padrão: 2 em 3 dias treino, 1 descanso
+
+    ctl = ctl + (tssToday - ctl) / 42;
+    atl = atl + (tssToday - atl) / 7;
+    const tsb = parseFloat((ctl - atl).toFixed(1));
+
+    const cls = tsb > 5 ? 'positive' : tsb < -10 ? 'negative' : 'neutral';
+    const sign = tsb > 0 ? '+' : '';
+
+    return `<div class="tsb-day">
+      <div class="tsb-day-name">${label}</div>
+      <div class="tsb-day-val ${cls}">${sign}${tsb}</div>
+    </div>`;
+  }).join('');
+
+  container.innerHTML = `<div class="tsb-forecast">${html}</div>
+    <div style="font-size:10px;color:var(--text-4);margin-top:8px">* Assumindo treino recomendado hoje + padrão médio dos próximos dias</div>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── CHART OPTIONS HELPER ────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function chartOptions({ yLabel = '', zero = false } = {}) {
+  return {
+    responsive: true,
+    maintainAspectRatio: true,
+    interaction: { intersect: false, mode: 'index' },
+    scales: {
+      x: {
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color: 'rgba(255,255,255,0.3)', font: { size: 10 }, maxTicksLimit: 8 }
+      },
+      y: {
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color: 'rgba(255,255,255,0.3)', font: { size: 10 } },
+        title: { display: !!yLabel, text: yLabel, color: 'rgba(255,255,255,0.2)', font: { size: 9 } },
+        beginAtZero: zero
+      }
+    },
+    plugins: {
+      legend: {
+        display: true,
+        labels: { color: 'rgba(255,255,255,0.4)', font: { size: 10 }, boxWidth: 12, padding: 12 }
+      },
+      tooltip: {
+        backgroundColor: 'rgba(17,17,24,0.95)',
+        borderColor: 'rgba(255,255,255,0.1)', borderWidth: 0.5,
+        titleColor: 'rgba(255,255,255,0.7)', bodyColor: 'rgba(255,255,255,0.5)',
+        titleFont: { size: 11 }, bodyFont: { size: 11 }, padding: 10
+      }
+    }
+  };
+}

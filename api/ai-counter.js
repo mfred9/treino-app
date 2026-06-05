@@ -50,6 +50,25 @@ export default async function handler(req, res) {
 
     const { action, model } = body;
 
+    // ── Histórico de análises IA ─────────────────────────────
+    const HISTORY_KEY = 'treino:ai_analysis_history';
+
+    if (action === 'save_history' && body.entry) {
+      const existing = await redisCommand(redisUrl, redisToken, ['GET', HISTORY_KEY])
+        .then(r => JSON.parse(r.result || '[]')).catch(() => []);
+      existing.push(body.entry);
+      // Guardar últimas 30 análises
+      const trimmed = existing.slice(-30);
+      await redisCommand(redisUrl, redisToken, ['SET', HISTORY_KEY, JSON.stringify(trimmed)]);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'get_history') {
+      const history = await redisCommand(redisUrl, redisToken, ['GET', HISTORY_KEY])
+        .then(r => JSON.parse(r.result || '[]')).catch(() => []);
+      return res.status(200).json({ history: history.reverse() }); // mais recentes primeiro
+    }
+
     if (action === 'increment' && model && MODELS[model]) {
       const key = todayKey(model);
       await redisCommand(redisUrl, redisToken, ['INCR', key]);

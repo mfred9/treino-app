@@ -62,6 +62,24 @@ exports.handler = async (event) => {
 
     const { action, model } = body;
 
+    // ── Histórico de análises IA ─────────────────────────────
+    const HISTORY_KEY = 'treino:ai_analysis_history';
+
+    if (action === 'save_history' && body.entry) {
+      const existing = await redisCommand(redisUrl, redisToken, ['GET', HISTORY_KEY])
+        .then(r => JSON.parse(r.result || '[]')).catch(() => []);
+      existing.push(body.entry);
+      const trimmed = existing.slice(-30);
+      await redisCommand(redisUrl, redisToken, ['SET', HISTORY_KEY, JSON.stringify(trimmed)]);
+      return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
+    }
+
+    if (action === 'get_history') {
+      const history = await redisCommand(redisUrl, redisToken, ['GET', HISTORY_KEY])
+        .then(r => JSON.parse(r.result || '[]')).catch(() => []);
+      return { statusCode: 200, headers, body: JSON.stringify({ history: history.reverse() }) };
+    }
+
     if (action === 'increment' && model && MODELS[model]) {
       const key = todayKey(model);
       // INCR + expirar ao fim do dia (86400s)
