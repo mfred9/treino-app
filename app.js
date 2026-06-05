@@ -234,8 +234,12 @@ function updateStatsUI() {
   document.getElementById('stat-ftp').innerHTML =
     ftp ? `${ftp}<span style="font-size:13px;color:var(--text-4)">W</span>` : '---';
 
-  document.getElementById('stat-ctl').textContent = a.ctl ? Math.round(a.ctl) : '---';
-  document.getElementById('stat-atl').textContent = a.atl ? Math.round(a.atl) : '---';
+  const ctlEl = document.getElementById('stat-ctl');
+  ctlEl.textContent = a.ctl ? Math.round(a.ctl) : '---';
+  ctlEl.className = 'stat-val blue';
+  const atlEl = document.getElementById('stat-atl');
+  atlEl.textContent = a.atl ? Math.round(a.atl) : '---';
+  atlEl.className = 'stat-val';
 
   const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
   document.getElementById('stat-tsb').textContent = tsb > 0 ? `+${tsb}` : `${tsb}`;
