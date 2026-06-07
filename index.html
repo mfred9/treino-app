@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v43 - Dashboard Inteligente</title>
+<title>Treino App v44 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -710,30 +710,33 @@ footer {
   background: var(--paper2);
 }
 
-/* ── RESPONSIVE ── */
-
-/* Semana actual no header */
+/* ── HEADER WEEK ── */
 .header-week {
   display: flex; gap: 20px; align-items: center;
-  flex: 1; justify-content: center;
-  padding: 0 12px;
+  flex: 1; justify-content: center; padding: 0 12px;
 }
-.hw-item { text-align: center; }
-.hw-lbl  { font-size: 8px; color: rgba(245,242,235,0.25); text-transform: uppercase; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace; margin-bottom: 2px; }
-.hw-val  { font-size: 16px; font-weight: 700; color: var(--paper); letter-spacing: -0.5px; line-height: 1; }
+.hw-item   { text-align: center; }
+.hw-lbl    { font-size: 8px; color: rgba(245,242,235,0.25); text-transform: uppercase; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace; margin-bottom: 2px; }
+.hw-val    { font-size: 16px; font-weight: 700; color: var(--paper); letter-spacing: -0.5px; line-height: 1; }
 .hw-val.or { color: var(--orange); }
-.hw-range { font-size: 8px; color: rgba(245,242,235,0.2); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
+.hw-range  { font-size: 8px; color: rgba(245,242,235,0.2); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
 
-/* Mobile — layout sidebar → grelha horizontal */
+/* Tablet */
+@media (max-width: 1100px) {
+  .dashboard-layout { grid-template-columns: 200px 1fr; }
+  .dash-right { display: none; }
+}
+
+/* Mobile */
 @media (max-width: 768px) {
-  /* Header compacto */
-  .header-inner { gap: 8px; flex-wrap: nowrap; align-items: flex-start; padding: 8px 0; }
+  header { padding: 8px 14px; }
+  .header-inner { gap: 8px; flex-wrap: nowrap; align-items: center; }
   .header-brand { flex: 0 0 auto; min-width: auto; }
-  .header-title { font-size: 16px; letter-spacing: 1px; }
-  .header-sync  { font-size: 8px; }
-  .header-week  { display: none; } /* esconder no mobile — fica na tab Features */
-  .header-controls { flex-wrap: nowrap; gap: 6px; }
-  .ftp-pill { padding: 4px 10px; }
+  .header-title { font-size: 15px; letter-spacing: 1px; }
+  .header-sync  { display: none; }
+  .header-week  { display: none !important; }
+  .header-controls { flex-wrap: nowrap; gap: 6px; margin-left: auto; }
+  .ftp-pill { padding: 5px 10px; }
   .ftp-lbl  { font-size: 8px; }
   .ftp-val, input#ftp-input { font-size: 14px; width: 36px; }
   .ftp-unit { font-size: 9px; }
@@ -741,74 +744,64 @@ footer {
   select#duration-select { font-size: 11px; padding: 5px 20px 5px 8px; }
   .btn-analyze { font-size: 11px; padding: 7px 10px; }
   .avatar { display: none; }
+  .api-bar { padding: 5px 14px; }
+  .tab-nav { padding: 0 14px; }
 
-  /* 3 colunas → 1 coluna */
-  .dashboard-layout { grid-template-columns: 1fr; }
-  .dash-right { display: none; } /* recomendado aparece inline */
+  /* 1 coluna */
+  .dashboard-layout { display: flex !important; flex-direction: column !important; }
+  .dash-right { display: none !important; }
 
-  /* Sidebar dark → grelha horizontal de cards */
+  /* Sidebar → grelha */
   .dash-left-metrics {
-    position: static; height: auto;
-    background: var(--ink);
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0;
-    padding: 0;
-    border-bottom: 0.5px solid rgba(245,242,235,0.06);
+    position: static !important; height: auto !important;
+    overflow: visible !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 0; padding: 0;
   }
   .metric-block {
-    padding: 10px 10px;
-    border-bottom: none;
+    padding: 8px 6px;
+    border-bottom: none !important;
     border-right: 0.5px solid rgba(245,242,235,0.06);
   }
   .metric-block:nth-child(4n) { border-right: none; }
-  .mv { font-size: 22px; }
+  .mv { font-size: 19px; }
   .ms { display: none; }
+  .ml { font-size: 7px; }
 
-  /* Wellness em linha horizontal */
+  /* Wellness */
   .divider-lbl { display: none; }
   .well-block {
-    padding: 8px 10px;
-    border-bottom: none;
+    padding: 7px 4px;
+    border-bottom: none !important;
     border-right: 0.5px solid rgba(245,242,235,0.06);
-    justify-content: center;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
+    flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; gap: 2px;
   }
-  .well-icon { font-size: 12px; width: auto; }
-  .well-val  { font-size: 13px; }
+  .well-block:last-child { border-right: none; }
+  .well-icon { font-size: 11px; width: auto; }
+  .well-val  { font-size: 12px; }
   .well-lbl  { font-size: 7px; }
 
-  /* Centro — padding reduzido */
+  /* Centro */
   .dash-center { padding: 12px 14px; border-right: none; }
-
-  /* Workout cards — stack vertical */
-  .wk-main { grid-template-columns: 100px 1fr auto; gap: 7px; }
+  .wk-main { grid-template-columns: 85px 1fr auto; gap: 6px; padding: 8px 10px; }
   .wk-title { font-size: 12px; }
-  .wk-right { min-width: 110px; }
+  .wk-right { min-width: 100px; }
+  .wk-btn-zwo, .wk-btn-mw, .wk-btn-detail { padding: 3px 6px; font-size: 8px; }
 
-  /* Tabela semanal */
-  .weekly-scroll { max-height: none; overflow-y: visible; }
-
-  /* Features padding */
-  #tab-features { padding: 12px 14px; }
-}
-
-@media (max-width: 480px) {
-  .dash-left-metrics { grid-template-columns: repeat(4, 1fr); }
-  .metric-block { padding: 8px 6px; }
-  .mv { font-size: 18px; }
-  .ml { font-size: 7px; letter-spacing: 0.5px; }
-  .wk-main { grid-template-columns: 90px 1fr auto; }
+  /* Features */
+  .feat-section { border-radius: 0; border-left: none; border-right: none; margin-bottom: 8px; }
+  .compare-row { grid-template-columns: 1fr; }
+  .cal-day { padding: 4px 3px; min-height: 55px; }
+  .cal-day-name { font-size: 7px; }
   .rec-title { font-size: 36px; }
 }
 
-@media (max-width: 600px) {
-  .compare-row { grid-template-columns: 1fr; }
-  .cal-day     { padding: 4px 3px; min-height: 55px; }
+@media (max-width: 400px) {
+  .mv { font-size: 16px; }
+  .dash-left-metrics { grid-template-columns: repeat(4, 1fr) !important; }
 }
-</style>
 </head>
 <body>
 
@@ -823,7 +816,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v43</div>
+      <div class="header-title">TREINO <em>APP</em> v44</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1177,7 +1170,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v43 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v44 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 

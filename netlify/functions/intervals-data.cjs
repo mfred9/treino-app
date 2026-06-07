@@ -69,6 +69,8 @@ exports.handler = async (event) => {
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 60);
     const oldest = thirtyDaysAgo.toISOString().split('T')[0];
+    const currentYear = new Date().getFullYear();
+    const activitiesOldest = `${currentYear - 1}-01-01`;
 
     try {
       const wellnessRes = await fetch(
@@ -92,7 +94,7 @@ exports.handler = async (event) => {
 
     // 3. Buscar atividades recentes
     const workoutsRes = await fetch(
-      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${activitiesOldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
       { headers: { 'Authorization': authHeader } }
     );
 

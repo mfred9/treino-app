@@ -42,6 +42,10 @@ export default async function handler(req, res) {
     thirtyAgo.setDate(thirtyAgo.getDate() - 30);
     const oldest = thirtyAgo.toISOString().split('T')[0];
 
+    // Para actividades — buscar desde 1 Jan do ano anterior (para ter histórico completo)
+    const currentYear = new Date().getFullYear();
+    const activitiesOldest = `${currentYear - 1}-01-01`;
+
     try {
       const wellnessRes = await fetch(
         `https://intervals.icu/api/v1/athlete/${athleteId}/wellness?oldest=${oldest}&newest=${today}`,
@@ -61,7 +65,7 @@ export default async function handler(req, res) {
 
     // 3. Actividades
     const workoutsRes = await fetch(
-      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${activitiesOldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
       { headers: { 'Authorization': authHeader } }
     );
     if (!workoutsRes.ok) throw new Error(`Erro ao buscar treinos: ${workoutsRes.status}`);
