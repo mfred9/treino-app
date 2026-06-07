@@ -680,6 +680,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   syncFtpToInput();
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
   if (appState.analise)     updateAnaliseUI();
+  renderWeeklyHeaderFromState();
   if ((appState.recommendations||[]).length) updateRecommendationsUI();
   updateLastSyncUI();
 
@@ -1522,30 +1523,47 @@ function renderWeeklyTable() {
     w.weekStart.getTime() === thisWeekStart.getTime()
   );
 
-  // Actualizar cabeçalho semana actual
+  // Actualizar cabeçalho semana actual (Features)
   const header = document.getElementById('weekly-current-header');
+  const hdrWeek = document.getElementById('header-week');
+
+  function setWeekData(w, isEmpty) {
+    const range = isEmpty
+      ? `${fmtDate(thisWeekStart)} – ${fmtDate(getWeekEnd(thisWeekStart))}`
+      : `${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}`;
+    const km   = isEmpty ? '0 km'  : w.km.toFixed(1) + ' km';
+    const elev = isEmpty ? '0 m'   : Math.round(w.elev) + ' m';
+    const acts = isEmpty ? '0'     : w.acts;
+    const tss  = isEmpty ? '0'     : Math.round(w.tss);
+
+    // Features header
+    if (header) {
+      header.style.display = 'flex';
+      document.getElementById('weekly-current-range').textContent = range;
+      document.getElementById('weekly-current-km').textContent    = km;
+      document.getElementById('weekly-current-elev').textContent  = elev;
+      document.getElementById('weekly-current-acts').textContent  = acts;
+      document.getElementById('weekly-current-tss').textContent   = tss;
+    }
+
+    // Global header (desktop)
+    if (hdrWeek) {
+      hdrWeek.style.display = 'flex';
+      document.getElementById('hw-range').textContent = range;
+      document.getElementById('hw-km').textContent    = km;
+      document.getElementById('hw-elev').textContent  = elev;
+      document.getElementById('hw-acts').textContent  = acts;
+      document.getElementById('hw-tss').textContent   = tss;
+    }
+  }
+
   if (thisWeek) {
-    header.style.display = 'flex';
-    document.getElementById('weekly-current-range').textContent =
-      `${fmtDate(thisWeek.weekStart)} — ${fmtDate(thisWeek.weekEnd)}`;
-    document.getElementById('weekly-current-km').textContent =
-      thisWeek.km.toFixed(1) + ' km';
-    document.getElementById('weekly-current-elev').textContent =
-      Math.round(thisWeek.elev) + ' m';
-    document.getElementById('weekly-current-acts').textContent =
-      thisWeek.acts;
-    document.getElementById('weekly-current-tss').textContent =
-      Math.round(thisWeek.tss);
+    setWeekData(thisWeek, false);
   } else if (selectedYear === today.getFullYear()) {
-    header.style.display = 'flex';
-    document.getElementById('weekly-current-range').textContent =
-      `${fmtDate(thisWeekStart)} — ${fmtDate(getWeekEnd(thisWeekStart))}`;
-    document.getElementById('weekly-current-km').textContent  = '0 km';
-    document.getElementById('weekly-current-elev').textContent = '0 m';
-    document.getElementById('weekly-current-acts').textContent = '0';
-    document.getElementById('weekly-current-tss').textContent  = '0';
+    setWeekData(null, true);
   } else {
-    header.style.display = 'none';
+    if (header) header.style.display = 'none';
+    if (hdrWeek) hdrWeek.style.display = 'none';
   }
 
   // Calcular totais do ano
@@ -1597,4 +1615,45 @@ function renderWeeklyTable() {
       <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(totalTss)}</td>
       <td style="text-align:right;font-size:12px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${totalTime > 0 ? fmtDuration(totalTime) : '—'}</td>
     </tr>`;
+}
+
+// Popular header global com dados da semana actual (chamado após sync)
+function renderWeeklyHeaderFromState() {
+  const workouts = appState.workouts || [];
+  if (!workouts.length) return;
+
+  function getWeekStart(date) {
+    const d = new Date(date); d.setHours(0,0,0,0);
+    d.setDate(d.getDate() - d.getDay()); return d;
+  }
+  function getWeekEnd(ws) {
+    const d = new Date(ws); d.setDate(d.getDate() + 6); d.setHours(23,59,59,999); return d;
+  }
+  function fmtDate(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  const today     = new Date(); today.setHours(0,0,0,0);
+  const wsStart   = getWeekStart(today);
+  const wsEnd     = getWeekEnd(wsStart);
+
+  const thisWeekWorkouts = workouts.filter(w => {
+    const d = new Date(w.start_date_local); d.setHours(0,0,0,0);
+    return d >= wsStart && d <= wsEnd;
+  });
+
+  const km   = thisWeekWorkouts.reduce((s, w) => s + (w.distance||0)/1000, 0);
+  const elev = thisWeekWorkouts.reduce((s, w) => s + (w.total_elevation_gain||0), 0);
+  const tss  = thisWeekWorkouts.reduce((s, w) => s + (w.icu_training_load||0), 0);
+  const acts = thisWeekWorkouts.length;
+
+  const hdrWeek = document.getElementById('header-week');
+  if (!hdrWeek) return;
+
+  hdrWeek.style.display = 'flex';
+  document.getElementById('hw-range').textContent = `${fmtDate(wsStart)} – ${fmtDate(wsEnd)}`;
+  document.getElementById('hw-km').textContent    = km.toFixed(1) + ' km';
+  document.getElementById('hw-elev').textContent  = Math.round(elev) + ' m';
+  document.getElementById('hw-acts').textContent  = acts;
+  document.getElementById('hw-tss').textContent   = Math.round(tss);
 }
