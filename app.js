@@ -188,8 +188,7 @@ function syncFtpToInput() {
     status.className = 'ftp-status';
   }
   const ftp = getActiveFtp();
-  document.getElementById('stat-ftp').innerHTML =
-    ftp ? `${ftp}<span style="font-size:13px;color:var(--text-4)">W</span>` : '---';
+  document.getElementById('stat-ftp').textContent = ftp ? ftp : '---';
 }
 
 // ── Intervals.icu ─────────────────────────────────────────────────────────────
@@ -231,15 +230,14 @@ function updateStatsUI() {
   if (!a) return;
 
   const ftp = getActiveFtp();
-  document.getElementById('stat-ftp').innerHTML =
-    ftp ? `${ftp}<span style="font-size:13px;color:var(--text-4)">W</span>` : '---';
+  document.getElementById('stat-ftp').textContent = ftp ? ftp : '---';
 
   const ctlEl = document.getElementById('stat-ctl');
   ctlEl.textContent = a.ctl ? Math.round(a.ctl) : '---';
-  ctlEl.className = 'stat-val blue';
+  ctlEl.className = 'mv or';
   const atlEl = document.getElementById('stat-atl');
   atlEl.textContent = a.atl ? Math.round(a.atl) : '---';
-  atlEl.className = 'stat-val';
+  atlEl.className = 'mv';
 
   const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
   document.getElementById('stat-tsb').textContent = tsb > 0 ? `+${tsb}` : `${tsb}`;
@@ -270,8 +268,9 @@ function updateStatsUI() {
   weekAgo.setDate(weekAgo.getDate() - 7);
   const ww    = (appState.workouts || []).filter(w => new Date(w.start_date_local) >= weekAgo);
   const wTSS  = ww.reduce((s,w) => s + (w.icu_training_load||0), 0);
-  document.getElementById('stat-workouts').textContent = ww.length;
-  document.getElementById('stat-tss').textContent = `TSS: ${Math.round(wTSS)}`;
+  document.getElementById('stat-workouts-sub').textContent = ww.length + ' treinos';
+  const statTssVal = document.getElementById('stat-tss-val');
+  if (statTssVal) statTssVal.textContent = Math.round(wTSS);
 
   // RPE médio
   const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
@@ -282,7 +281,7 @@ function updateStatsUI() {
 
   // ── Cards de Wellness ────────────────────────────────────────────────────────
   const w = appState.wellnessData;
-  const wellnessRow = document.getElementById('wellness-row');
+  const wellnessRow = document.getElementById('wellness-divider');
 
   // Sono
   const cardSono = document.getElementById('card-sono');
@@ -347,7 +346,9 @@ function updateStatsUI() {
   // Mostrar/esconder wellness-row completa
   if (wellnessRow) {
     const anyWellness = (w && (w.sleepSecs || w.sleepScore || w.hrv || w.restingHR || w.spO2)) || weightVal;
-    wellnessRow.style.display = anyWellness ? '' : 'none';
+    if (wellnessRow) wellnessRow.style.display = anyWellness ? '' : 'none';
+    // também mostrar os well-blocks
+    document.querySelectorAll('.well-block').forEach(el => el.style.display = '');
   }
 }
 
@@ -384,13 +385,46 @@ function updateAnaliseUI() {
 }
 
 // ── Recommendations UI ────────────────────────────────────────────────────────
+// ── Cores por tipo de treino para as barras de intervalo ──────────────────────
+const ZONE_COLORS = {
+  z1_recovery:  '#94a3b8',
+  z2_endurance: '#22d3a0',
+  z3_tempo:     '#3b82f6',
+  z4_sweetspot: '#f59e0b',
+  z5_threshold: '#f97316',
+  z6_overunder: '#ef4444',
+  z7_vo2max:    '#dc2626',
+  z8_anaerobic: '#b91c1c',
+  z9_sprint:    '#7f1d1d',
+  warmup:       '#cbd5e1',
+  recovery:     '#94a3b8',
+  cooldown:     '#cbd5e1',
+};
+
+function buildIntervalBars(rec, height = 26) {
+  if (!rec.rawIntervals || !rec.rawIntervals.length) return '';
+  const total = rec.rawIntervals.reduce((s, i) => s + i.duracao, 0);
+  const maxPct = Math.max(...rec.rawIntervals.map(i => i.ftp || 55));
+  const bars = rec.rawIntervals.map(i => {
+    const widthPct = (i.duracao / total) * 100;
+    const barH     = Math.round((i.ftp / maxPct) * height);
+    const color    = i.tipo === 'warmup' || i.tipo === 'cooldown'
+      ? ZONE_COLORS.warmup
+      : i.tipo === 'recovery'
+      ? ZONE_COLORS.recovery
+      : ZONE_COLORS[i.zona] || '#f97316';
+    return `<div style="width:${widthPct.toFixed(1)}%;height:${barH}px;background:${color};border-radius:2px 2px 0 0;flex-shrink:0;min-width:3px"></div>`;
+  }).join('');
+  return `<div style="display:flex;gap:1.5px;height:${height}px;align-items:flex-end;width:100%">${bars}</div>`;
+}
+
 function updateRecommendationsUI() {
   const grid = document.getElementById('recommendations-grid');
   const dest = document.getElementById('rec-destacado');
   const recs  = appState.recommendations || [];
 
   if (!recs.length) {
-    dest.innerHTML = '';
+    dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Analisar" para ver o treino recomendado</div></div>`;
     grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p></div>`;
     return;
   }
@@ -401,68 +435,90 @@ function updateRecommendationsUI() {
     vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
   };
 
-  // Card recomendado em destaque
-  const recItem = recs.find(r => r.isRecomendado);
-  if (recItem) {
-    dest.innerHTML = buildRecCard(recItem, icons);
-  } else {
-    dest.innerHTML = '';
-  }
+  // Coluna direita — treino recomendado
+  const recItem = recs.find(r => r.isRecomendado) || recs[0];
+  dest.innerHTML = buildRecCard(recItem, icons);
 
-  // Restantes cards
-  const others = recs.filter(r => !r.isRecomendado);
-  grid.innerHTML = others.map(rec => buildWkCard(rec, icons)).join('');
+  // Coluna central — todos os 9 treinos como lista
+  grid.innerHTML = recs.map(rec => buildWkCard(rec, icons)).join('');
 }
 
 function buildRecCard(rec, icons) {
-  const fallbackNote = rec.isFallback
-    ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const vizBars = buildIntervalBars(rec, 52);
 
   return `
-    <div class="rec-card">
-      <div class="rec-badge">⭐ Recomendado hoje</div>
-      <div class="rec-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
-      <div class="rec-struct">${rec.description}</div>
-      ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
-      ${rec.explicacao_blocos ? `<div class="card-justificacao" style="margin-top:6px;border-left-color:rgba(245,158,11,0.5);font-size:11px"><span style="font-size:9px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-3);display:block;margin-bottom:4px">💡 Lógica dos intervalos</span>${rec.explicacao_blocos}</div>` : ''}
-      <div class="rec-meta">
-        <div><div class="meta-lbl">Duração</div><div class="meta-val">${rec.duration}min</div></div>
-        <div><div class="meta-lbl">Potência</div><div class="meta-val">${rec.power}W</div></div>
-        <div><div class="meta-lbl">TSS</div><div class="meta-val">~${rec.tss}</div></div>
-        <div><div class="meta-lbl">Intensidade</div><div class="meta-val">${rec.intensity}%</div></div>
-      </div>
-      <div class="btn-row">
-        <button class="btn-amber" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
-        <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar para MyWhoosh</button>
-      </div>
-      <div class="upload-status" id="upload-status-${rec.id}"></div>
-    </div>`;
+    <div class="rtag">Recomendado hoje</div>
+    <div class="rec-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
+    ${vizBars ? `<div class="interval-viz">${vizBars}</div>` : ''}
+    <div class="rec-struct">${rec.description}</div>
+    ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
+    ${rec.explicacao_blocos ? `
+      <div class="logic-box">
+        <div class="logic-lbl">💡 Lógica dos intervalos</div>
+        <div class="logic-txt">${rec.explicacao_blocos}</div>
+      </div>` : ''}
+    <div class="rec-meta">
+      <div class="meta-item"><div class="meta-lbl">Duração</div><div class="meta-val">${rec.duration}min</div></div>
+      <div class="meta-item"><div class="meta-lbl">Potência</div><div class="meta-val">${rec.power}W</div></div>
+      <div class="meta-item"><div class="meta-lbl">TSS</div><div class="meta-val">~${rec.tss}</div></div>
+      <div class="meta-item"><div class="meta-lbl">Intensidade</div><div class="meta-val">${rec.intensity}%</div></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-amber" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
+      <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar para MyWhoosh</button>
+    </div>
+    <div class="upload-status" id="upload-status-${rec.id}"></div>`;
 }
 
 function buildWkCard(rec, icons) {
-  const fallbackNote = rec.isFallback
-    ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const isRec = rec.isRecomendado;
+  const miniViz = buildIntervalBars(rec, 26);
 
   return `
-    <div class="wk-card">
-      <div class="wk-header">
-        <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
-        <div class="wk-badge">${rec.intensity}% FTP</div>
+    <div class="wk-card${isRec ? ' recommended' : ''}" id="wk-card-${rec.id}">
+      <div class="wk-main">
+        <div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title}${isRec ? ' ⭐' : ''} ${fallbackNote}</div>
+          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
+        </div>
+        <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
+        <div class="wk-right">
+          <div class="wk-meta-row">
+            <div class="wk-tss">${rec.tss} TSS</div>
+            <div class="wk-dur">${rec.duration}min</div>
+          </div>
+          <div class="wk-btns">
+            <button class="wk-btn-zwo" onclick="downloadZWO(${rec.id})">📥 .zwo</button>
+            <button class="wk-btn-mw" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 MW</button>
+            <button class="wk-btn-detail" id="wk-detail-btn-${rec.id}" onclick="toggleWkDetail(${rec.id})">▼ Detalhes</button>
+          </div>
+        </div>
       </div>
-      <div class="wk-struct">${rec.description}</div>
-      ${rec.justificacao ? `<div class="wk-desc">${rec.justificacao}</div>` : ''}
-      ${rec.explicacao_blocos ? `<div class="wk-desc" style="border-left:2px solid rgba(245,158,11,0.3);padding-left:8px;font-size:10px"><span style="font-size:9px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-3);display:block;margin-bottom:3px">💡 Lógica</span>${rec.explicacao_blocos}</div>` : ''}
-      <div class="wk-meta">
-        <div class="wk-meta-item">Dur <span>${rec.duration}min</span></div>
-        <div class="wk-meta-item">TSS <span>~${rec.tss}</span></div>
-        <div class="wk-meta-item">Pot <span>${rec.power}W</span></div>
+      <div class="wk-detail${isRec ? ' open' : ''}" id="wk-detail-${rec.id}">
+        <div class="wk-struct">${rec.description}</div>
+        ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
+        ${rec.explicacao_blocos ? `
+          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
+          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
+        <div class="wk-detail-btns">
+          <button class="wk-detail-btn-zwo" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
+          <button class="wk-detail-btn-mw" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar MyWhoosh</button>
+        </div>
+        <div class="upload-status" id="upload-status-${rec.id}"></div>
       </div>
-      <div class="wk-btns">
-        <button class="wk-btn-amber" onclick="downloadZWO(${rec.id})">📥 .zwo</button>
-        <button class="wk-btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 MyWhoosh</button>
-      </div>
-      <div class="upload-status" id="upload-status-${rec.id}"></div>
     </div>`;
+}
+
+function toggleWkDetail(id) {
+  const detail = document.getElementById(`wk-detail-${id}`);
+  const btn    = document.getElementById(`wk-detail-btn-${id}`);
+  if (!detail || !btn) return;
+  const isOpen = detail.classList.contains('open');
+  detail.classList.toggle('open', !isOpen);
+  btn.classList.toggle('open', !isOpen);
+  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
 }
 
 // ── Análise + Recomendações ───────────────────────────────────────────────────
@@ -634,7 +690,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       appState.manualFtp = v;
       document.getElementById('ftp-status').textContent = '✏️ manual';
       document.getElementById('ftp-status').className   = 'ftp-status manual';
-      document.getElementById('stat-ftp').innerHTML     = `${v}<span style="font-size:13px;color:var(--text-4)">W</span>`;
+      document.getElementById('stat-ftp').textContent     = `${v}<span style="font-size:13px;color:var(--text-4)">W</span>`;
       saveState();
     } else if (!e.target.value) {
       appState.manualFtp = null;
