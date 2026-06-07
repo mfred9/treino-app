@@ -857,6 +857,7 @@ let calWeekOffset   = 0; // 0 = semana actual
 
 function renderFeatures() {
   renderMetrics();
+  renderWeeklyTable();
   renderFitnessChart();
   renderZonesChart();
   renderMonotonyChart();
@@ -1420,4 +1421,180 @@ function chartOptions({ yLabel = '', zero = false } = {}) {
       }
     }
   };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── TABELA SEMANAL — Km & Altimetria ────────────────────────
+// ═══════════════════════════════════════════════════════════
+
+function renderWeeklyTable() {
+  const workouts = appState.workouts || [];
+  if (!workouts.length) return;
+
+  const tbody      = document.getElementById('weekly-tbody');
+  const yearSelect = document.getElementById('weekly-year-select');
+  if (!tbody || !yearSelect) return;
+
+  // Semana começa no domingo (getDay() === 0)
+  function getWeekStart(date) {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    const day = d.getDay(); // 0=Dom, 1=Seg, ...
+    d.setDate(d.getDate() - day);
+    return d;
+  }
+
+  function getWeekEnd(weekStart) {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + 6);
+    d.setHours(23, 59, 59, 999);
+    return d;
+  }
+
+  function fmtDate(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  function fmtDuration(secs) {
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    return h > 0 ? `${h}h${m > 0 ? m + 'min' : ''}` : `${m}min`;
+  }
+
+  // Descobrir anos disponíveis
+  const years = [...new Set(workouts.map(w =>
+    new Date(w.start_date_local).getFullYear()
+  ))].sort((a, b) => b - a);
+
+  // Popular dropdown anos (só se vazio)
+  if (yearSelect.options.length === 0) {
+    years.forEach(y => {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = y;
+      yearSelect.appendChild(opt);
+    });
+  }
+
+  const selectedYear = parseInt(yearSelect.value) || years[0];
+
+  // Filtrar workouts do ano seleccionado
+  const yearWorkouts = workouts.filter(w =>
+    new Date(w.start_date_local).getFullYear() === selectedYear
+  );
+
+  // Agrupar por semana (domingo a sábado)
+  const weekMap = new Map();
+
+  yearWorkouts.forEach(w => {
+    const d         = new Date(w.start_date_local);
+    const weekStart = getWeekStart(d);
+    const key       = weekStart.toISOString().split('T')[0];
+
+    if (!weekMap.has(key)) {
+      weekMap.set(key, {
+        weekStart,
+        weekEnd: getWeekEnd(weekStart),
+        km:   0,
+        elev: 0,
+        tss:  0,
+        time: 0,
+        acts: 0
+      });
+    }
+    const entry = weekMap.get(key);
+    entry.km   += (w.distance || 0) / 1000;
+    entry.elev += (w.total_elevation_gain || 0);
+    entry.tss  += (w.icu_training_load || 0);
+    entry.time += (w.moving_time || w.elapsed_time || 0);
+    entry.acts += 1;
+  });
+
+  // Ordenar por semana (mais recente primeiro)
+  const weeks = [...weekMap.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([, v]) => v);
+
+  // Semana actual
+  const today         = new Date();
+  const thisWeekStart = getWeekStart(today);
+  const thisWeek      = weeks.find(w =>
+    w.weekStart.getTime() === thisWeekStart.getTime()
+  );
+
+  // Actualizar cabeçalho semana actual
+  const header = document.getElementById('weekly-current-header');
+  if (thisWeek) {
+    header.style.display = 'flex';
+    document.getElementById('weekly-current-range').textContent =
+      `${fmtDate(thisWeek.weekStart)} — ${fmtDate(thisWeek.weekEnd)}`;
+    document.getElementById('weekly-current-km').textContent =
+      thisWeek.km.toFixed(1) + ' km';
+    document.getElementById('weekly-current-elev').textContent =
+      Math.round(thisWeek.elev) + ' m';
+    document.getElementById('weekly-current-acts').textContent =
+      thisWeek.acts;
+    document.getElementById('weekly-current-tss').textContent =
+      Math.round(thisWeek.tss);
+  } else if (selectedYear === today.getFullYear()) {
+    header.style.display = 'flex';
+    document.getElementById('weekly-current-range').textContent =
+      `${fmtDate(thisWeekStart)} — ${fmtDate(getWeekEnd(thisWeekStart))}`;
+    document.getElementById('weekly-current-km').textContent  = '0 km';
+    document.getElementById('weekly-current-elev').textContent = '0 m';
+    document.getElementById('weekly-current-acts').textContent = '0';
+    document.getElementById('weekly-current-tss').textContent  = '0';
+  } else {
+    header.style.display = 'none';
+  }
+
+  // Calcular totais do ano
+  const totalKm   = weeks.reduce((s, w) => s + w.km,   0);
+  const totalElev = weeks.reduce((s, w) => s + w.elev, 0);
+  const totalTss  = weeks.reduce((s, w) => s + w.tss,  0);
+  const totalTime = weeks.reduce((s, w) => s + w.time, 0);
+  const totalActs = weeks.reduce((s, w) => s + w.acts, 0);
+
+  if (!weeks.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--muted)">Sem dados para ${selectedYear}</td></tr>`;
+    return;
+  }
+
+  // Máximo de km para barra visual
+  const maxKm = Math.max(...weeks.map(w => w.km));
+
+  tbody.innerHTML = weeks.map(w => {
+    const isCurrent = thisWeek && w.weekStart.getTime() === thisWeek.weekStart.getTime();
+    const barW      = maxKm > 0 ? (w.km / maxKm * 100).toFixed(0) : 0;
+    const rowStyle  = isCurrent
+      ? 'background:var(--orange-dim);'
+      : '';
+
+    return `<tr style="${rowStyle}">
+      <td style="font-family:'JetBrains Mono',monospace;font-size:11px;white-space:nowrap">
+        ${isCurrent ? '<span style="color:var(--orange);font-weight:600">▶ </span>' : ''}
+        ${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}
+      </td>
+      <td style="text-align:right">
+        <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
+          <div style="width:40px;height:3px;background:var(--border);border-radius:1px;overflow:hidden">
+            <div style="width:${barW}%;height:100%;background:var(--orange);border-radius:1px"></div>
+          </div>
+          <span style="font-weight:600;color:var(--ink);font-size:12px;min-width:52px;text-align:right">${w.km.toFixed(1)} km</span>
+        </div>
+      </td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(w.elev) > 0 ? Math.round(w.elev) + ' m' : '—'}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${w.acts}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(w.tss)}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${w.time > 0 ? fmtDuration(w.time) : '—'}</td>
+    </tr>`;
+  }).join('') + `
+    <tr style="background:var(--paper3);font-weight:600">
+      <td style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">TOTAL ${selectedYear}</td>
+      <td style="text-align:right;font-size:12px;color:var(--orange);font-weight:700">${totalKm.toFixed(1)} km</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-weight:600">${Math.round(totalElev) > 0 ? Math.round(totalElev) + ' m' : '—'}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${totalActs}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(totalTss)}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${totalTime > 0 ? fmtDuration(totalTime) : '—'}</td>
+    </tr>`;
 }

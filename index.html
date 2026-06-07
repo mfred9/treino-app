@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v41 - Dashboard Inteligente</title>
+<title>Treino App v42 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -732,7 +732,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v41</div>
+      <div class="header-title">TREINO <em>APP</em> v42</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
     <div class="header-controls">
@@ -943,6 +943,58 @@ footer {
       </div>
     </div>
 
+    <div class="section-label">Volume Semanal</div>
+    <div class="feat-section">
+      <div class="chart-header">
+        <div class="feat-section-title" style="margin:0">Km &amp; Altimetria por semana</div>
+        <select class="chart-select" id="weekly-year-select" onchange="renderWeeklyTable()">
+        </select>
+      </div>
+
+      <!-- Cabeçalho com semana actual -->
+      <div id="weekly-current-header" style="display:none;background:var(--orange-dim);border:0.5px solid var(--orange-brd);border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;gap:20px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:8px;color:var(--orange);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">Semana actual</div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="weekly-current-range">—</div>
+        </div>
+        <div>
+          <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">Distância</div>
+          <div style="font-size:22px;font-weight:700;color:var(--orange);letter-spacing:-0.5px;line-height:1" id="weekly-current-km">— km</div>
+        </div>
+        <div>
+          <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">Altimetria</div>
+          <div style="font-size:22px;font-weight:700;color:var(--orange);letter-spacing:-0.5px;line-height:1" id="weekly-current-elev">— m</div>
+        </div>
+        <div>
+          <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">Treinos</div>
+          <div style="font-size:22px;font-weight:700;color:var(--muted2);letter-spacing:-0.5px;line-height:1" id="weekly-current-acts">—</div>
+        </div>
+        <div>
+          <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">TSS</div>
+          <div style="font-size:22px;font-weight:700;color:var(--muted2);letter-spacing:-0.5px;line-height:1" id="weekly-current-tss">—</div>
+        </div>
+      </div>
+
+      <!-- Tabela todas as semanas -->
+      <div class="table-wrap">
+        <table id="weekly-table">
+          <thead>
+            <tr>
+              <th>Semana</th>
+              <th style="text-align:right">Distância</th>
+              <th style="text-align:right">Altimetria</th>
+              <th style="text-align:right">Treinos</th>
+              <th style="text-align:right">TSS</th>
+              <th style="text-align:right">Tempo</th>
+            </tr>
+          </thead>
+          <tbody id="weekly-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--muted)">A carregar...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="section-label">Gráficos</div>
     <div class="feat-section">
       <div class="chart-header">
@@ -1010,7 +1062,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v41 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v42 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
