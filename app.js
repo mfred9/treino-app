@@ -1014,9 +1014,9 @@ function renderFitnessChart() {
     data: {
       labels,
       datasets: [
-        { label: 'CTL', data: ctlData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
-        { label: 'ATL', data: atlData, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
-        { label: 'TSB', data: tsbData, borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.06)', borderWidth: 1.5, pointRadius: 0, tension: 0.3, borderDash: [4,3] }
+        { label: 'CTL — fitness', data: ctlData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'ATL — fadiga',  data: atlData, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'TSB — forma',   data: tsbData, borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.06)', borderWidth: 1.5, pointRadius: 0, tension: 0.3, borderDash: [4,3] }
       ]
     },
     options: chartOptions({ yLabel: '', zero: true })
