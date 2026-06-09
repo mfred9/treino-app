@@ -779,7 +779,7 @@ function renderMyWhooshTable() {
       <td style="text-align:center;color:var(--text-2)">${durStr}</td>
       <td style="text-align:center;color:var(--text-2)">${tssStr}</td>
       <td style="text-align:right">
-        <button class="btn-delete" onclick="confirmDelete(${idx})">🗑️ Eliminar</button>
+        <button class="btn-delete" onclick="confirmDelete(${idx})">Eliminar</button>
       </td>
     </tr>`;
   }).join('');
@@ -838,7 +838,7 @@ async function executeDelete(idx) {
     if (row) {
       row.style.opacity = '1';
       row.querySelector('.btn-delete').disabled = false;
-      row.querySelector('.btn-delete').textContent = '🗑️ Eliminar';
+      row.querySelector('.btn-delete').textContent = 'Eliminar';
     }
     showAlert('Erro ao eliminar: ' + err.message);
   }
@@ -1409,25 +1409,25 @@ function chartOptions({ yLabel = '', zero = false } = {}) {
     interaction: { intersect: false, mode: 'index' },
     scales: {
       x: {
-        grid: { color: 'rgba(255,255,255,0.04)' },
-        ticks: { color: 'rgba(255,255,255,0.3)', font: { size: 10 }, maxTicksLimit: 8 }
+        grid: { color: 'rgba(12,12,16,0.06)' },
+        ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 11 }, maxTicksLimit: 8 }
       },
       y: {
-        grid: { color: 'rgba(255,255,255,0.04)' },
-        ticks: { color: 'rgba(255,255,255,0.3)', font: { size: 10 } },
-        title: { display: !!yLabel, text: yLabel, color: 'rgba(255,255,255,0.2)', font: { size: 9 } },
+        grid: { color: 'rgba(12,12,16,0.06)' },
+        ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 11 } },
+        title: { display: !!yLabel, text: yLabel, color: 'rgba(12,12,16,0.3)', font: { size: 10 } },
         beginAtZero: zero
       }
     },
     plugins: {
       legend: {
         display: true,
-        labels: { color: 'rgba(255,255,255,0.4)', font: { size: 10 }, boxWidth: 12, padding: 12 }
+        labels: { color: 'rgba(12,12,16,0.55)', font: { size: 12 }, boxWidth: 12, padding: 12 }
       },
       tooltip: {
         backgroundColor: 'rgba(17,17,24,0.95)',
         borderColor: 'rgba(255,255,255,0.1)', borderWidth: 0.5,
-        titleColor: 'rgba(255,255,255,0.7)', bodyColor: 'rgba(255,255,255,0.5)',
+        titleColor: 'rgba(245,242,235,0.9)', bodyColor: 'rgba(245,242,235,0.7)',
         titleFont: { size: 11 }, bodyFont: { size: 11 }, padding: 10
       }
     }
