@@ -605,6 +605,16 @@ async function uploadToMyWhoosh(workoutId) {
     btn.textContent = '✅ Enviado!';
     status.className = 'upload-status success';
     status.textContent = data.message || 'Treino enviado!';
+    // Guardar treino planeado para comparação (mesmo que no ZWO)
+    appState.lastPlannedWorkout = {
+      ts:       new Date().toISOString(),
+      title:    workout.title,
+      duration: workout.duration,
+      tss:      workout.tss,
+      intensity:workout.intensity,
+      power:    workout.power
+    };
+    saveState();
   } catch(err) {
     btn.disabled = false;
     btn.textContent = workout.isRecomendado ? '📤 Enviar para MyWhoosh' : '📤 MyWhoosh';

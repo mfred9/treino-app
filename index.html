@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v44 - Dashboard Inteligente</title>
+<title>Treino App v46 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -36,7 +36,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   min-height: 100vh;
 }
 
@@ -229,13 +229,13 @@ main { max-width: 1400px; margin: 0 auto; }
   border-bottom: 0.5px solid rgba(245,242,235,0.06);
 }
 .metric-block:last-of-type { border-bottom: none; }
-.ml { font-size: 8px; color: rgba(245,242,235,0.2); text-transform: uppercase; letter-spacing: 1.5px; font-family: 'JetBrains Mono', monospace; margin-bottom: 3px; }
-.mv { font-family: 'Bebas Neue', sans-serif; font-size: 36px; color: var(--paper); letter-spacing: -1px; line-height: 1; }
+.ml { font-size: 9px; color: rgba(245,242,235,0.45); text-transform: uppercase; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace; margin-bottom: 3px; }
+.mv { font-family: 'Bebas Neue', sans-serif; font-size: 38px; color: var(--paper); letter-spacing: -1px; line-height: 1; }
 .mv.or { color: var(--orange); }
 .mv.re { color: #ff6b6b; }
 .mv.gr { color: #4ade80; }
 .mv.am { color: #fbbf24; }
-.ms { font-size: 8px; color: rgba(245,242,235,0.18); font-family: 'JetBrains Mono', monospace; margin-top: 1px; }
+.ms { font-size: 9px; color: rgba(245,242,235,0.5); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
 
 .divider-lbl {
   font-size: 8px; color: rgba(245,242,235,0.15);
@@ -251,8 +251,8 @@ main { max-width: 1400px; margin: 0 auto; }
 }
 .well-block:last-child { border-bottom: none; }
 .well-icon { font-size: 13px; width: 20px; text-align: center; flex-shrink: 0; }
-.well-val  { font-size: 15px; font-weight: 600; color: var(--paper); letter-spacing: -0.3px; line-height: 1; }
-.well-lbl  { font-size: 8px; color: rgba(245,242,235,0.18); font-family: 'JetBrains Mono', monospace; margin-top: 1px; }
+.well-val  { font-size: 17px; font-weight: 600; color: var(--paper); letter-spacing: -0.3px; line-height: 1; }
+.well-lbl  { font-size: 9px; color: rgba(245,242,235,0.5); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
 
 /* ── COLUNA CENTRAL ── */
 .dash-center {
@@ -766,8 +766,8 @@ footer {
   }
   .metric-block:nth-child(4n) { border-right: none; }
   .mv { font-size: 19px; }
-  .ms { display: none; }
-  .ml { font-size: 7px; }
+  .ms { font-size: 9px; color: rgba(245,242,235,0.55); }
+  .ml { font-size: 8px; color: rgba(245,242,235,0.5); }
 
   /* Wellness */
   .divider-lbl { display: none; }
@@ -799,7 +799,7 @@ footer {
 }
 
 @media (max-width: 400px) {
-  .mv { font-size: 16px; }
+  .mv { font-size: 18px; }
   .dash-left-metrics { grid-template-columns: repeat(4, 1fr) !important; }
 }
 </style>
@@ -817,7 +817,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v44</div>
+      <div class="header-title">TREINO <em>APP</em> v46</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1171,7 +1171,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v44 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v46 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
