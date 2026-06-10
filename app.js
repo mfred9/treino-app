@@ -533,11 +533,54 @@ async function analyzeAndRecommend() {
   const duration = parseInt(document.getElementById('duration-select').value);
   btn.disabled   = true;
 
+  // Funções de progresso
+  const progressBar   = document.getElementById('ai-progress-bar');
+  const progressLabel = document.getElementById('ai-progress-label');
+  const progressStep  = document.getElementById('ai-progress-step');
+  const progressFill  = document.getElementById('ai-progress-fill');
+  const grid          = document.getElementById('recommendations-grid');
+
+  function setProgress(step, total, label) {
+    if (!progressBar) return;
+    progressBar.style.display = '';
+    progressLabel.textContent = label;
+    progressStep.textContent  = `${step} / ${total}`;
+    progressFill.style.width  = `${Math.round((step / total) * 100)}%`;
+  }
+
+  function clearProgress() {
+    if (!progressBar) return;
+    progressBar.style.display = 'none';
+    progressFill.style.width  = '0%';
+  }
+
+  // Colocar cards existentes a baixa opacidade em vez de overlay
+  if (grid && grid.children.length > 0) {
+    grid.style.opacity = '0.25';
+    grid.style.pointerEvents = 'none';
+  }
+
   try {
-    showLoading('A sincronizar com Intervals.icu...');
+    setProgress(0, 3, 'A sincronizar com Intervals.icu...');
     await fetchIntervalsData();
 
-    showLoading(`🤖 A gerar 9 treinos de ${duration}min com IA...`);
+    setProgress(1, 3, 'A gerar Recovery, Endurance, Tempo...');
+    // Simular progresso durante a chamada à API (a API faz as 3 fases internamente)
+    const progressInterval = setInterval(() => {
+      const cur = parseFloat(progressFill.style.width) || 33;
+      if (cur < 90) {
+        const step = cur < 66 ? 2 : 66 < cur ? 1 : 2;
+        progressFill.style.width = Math.min(cur + step, 90) + '%';
+        if (cur >= 33 && cur < 66) {
+          progressLabel.textContent = 'A gerar Sweet Spot, Threshold, Over-Under...';
+          progressStep.textContent  = '2 / 3';
+        } else if (cur >= 66) {
+          progressLabel.textContent = 'A gerar VO2 Max, Anaerobic, Sprint...';
+          progressStep.textContent  = '3 / 3';
+        }
+      }
+    }, 800);
+
     const res  = await fetch(`${API_BASE}/generate-recommendations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -550,6 +593,11 @@ async function analyzeAndRecommend() {
         wellnessData:  appState.wellnessData || null
       })
     });
+
+    clearInterval(progressInterval);
+    setProgress(3, 3, 'A processar resultados...');
+    progressFill.style.width = '100%';
+
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações');
     if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida');
@@ -559,9 +607,7 @@ async function analyzeAndRecommend() {
     appState.lastAnalysis    = new Date().toISOString();
 
     saveState();
-    // Incrementar contador (4 pedidos por análise)
     await incrementApiCounter(selectedModel);
-    // Guardar análise no histórico Redis
     if (data.analise) {
       saveAnalysisToHistory(data.analise, appState.athleteData, selectedModel);
     }
@@ -578,7 +624,11 @@ async function analyzeAndRecommend() {
     console.error('analyzeAndRecommend:', err);
     showAlert('Erro: ' + err.message);
   } finally {
-    hideLoading();
+    clearProgress();
+    if (grid) {
+      grid.style.opacity = '';
+      grid.style.pointerEvents = '';
+    }
     btn.disabled = false;
   }
 }

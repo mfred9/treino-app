@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v50 - Dashboard Inteligente</title>
+<title>Treino App v51 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -817,7 +817,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v50</div>
+      <div class="header-title">TREINO <em>APP</em> v51</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -940,6 +940,18 @@ footer {
 
         <!-- GRID 9 TREINOS -->
         <div class="section-label" style="margin-top:28px">Todos os treinos</div>
+
+        <!-- Barra de progresso IA -->
+        <div id="ai-progress-bar" style="display:none;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="ai-progress-label">A gerar treinos...</div>
+            <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step">0 / 3</div>
+          </div>
+          <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden">
+            <div id="ai-progress-fill" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
+          </div>
+        </div>
+
         <div class="workouts-grid" id="recommendations-grid">
           <div class="empty-state">
             <div class="empty-icon">🤖</div>
@@ -1171,7 +1183,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v50 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v51 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
