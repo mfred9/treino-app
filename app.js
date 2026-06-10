@@ -1293,7 +1293,7 @@ async function renderAiHistory() {
     const res  = await fetch(`${API_BASE}/ai-counter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'get_history' })
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get_history' })
     });
     const data = await res.json();
     const history = data.history || [];
@@ -1310,7 +1310,7 @@ async function renderAiHistory() {
           <div class="ai-history-rec">⭐ ${item.recomendado}</div>
         </div>
         <div class="ai-history-just">${item.justificacao || '—'}</div>
-        <div style="font-size:10px;color:var(--text-4);margin-top:4px">CTL ${item.ctl||'?'} · ATL ${item.atl||'?'} · TSB ${item.tsb||'?'} · ${item.model||'?'}</div>
+        <div style="font-size:10px;color:var(--muted2);margin-top:4px">CTL ${item.ctl||'?'} · ATL ${item.atl||'?'} · TSB ${item.tsb||'?'} · ${item.model||'?'}</div>
       </div>`).join('');
   } catch(e) {
     container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Erro ao carregar histórico</div>';
@@ -1324,6 +1324,7 @@ async function saveAnalysisToHistory(analise, athleteData, model) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        secret: CONFIG.uploadSecret,
         action: 'save_history',
         entry: {
           ts:           new Date().toISOString(),
