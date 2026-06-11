@@ -741,6 +741,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
   if (appState.analise)     updateAnaliseUI();
   renderWeeklyHeaderFromState();
+  checkOverreaching();
   if ((appState.recommendations||[]).length) updateRecommendationsUI();
   updateLastSyncUI();
 
@@ -919,6 +920,7 @@ let calWeekOffset   = 0; // 0 = semana actual
 function renderFeatures() {
   renderMetrics();
   renderWeeklyTable();
+  renderVolumeChart();
   renderFitnessChart();
   renderZonesChart();
   renderMonotonyChart();
@@ -927,6 +929,13 @@ function renderFeatures() {
   renderAiHistory();
   renderCompare();
   renderTsbForecast();
+
+  // Fase de treino
+  const fase = detectTrainingPhase();
+  const faseEl = document.getElementById('feat-fase');
+  const faseSubEl = document.getElementById('feat-fase-sub');
+  if (faseEl) { faseEl.textContent = fase.fase; faseEl.style.color = fase.color; }
+  if (faseSubEl) faseSubEl.textContent = fase.sub;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1718,3 +1727,512 @@ function renderWeeklyHeaderFromState() {
   document.getElementById('hw-acts').textContent  = acts;
   document.getElementById('hw-tss').textContent   = Math.round(tss);
 }
+
+// ═══════════════════════════════════════════════════════════
+// ── ALERTA OVERREACHING ─────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function checkOverreaching() {
+  const a       = appState.athleteData;
+  const banner  = document.getElementById('overreaching-banner');
+  const title   = document.getElementById('overreaching-title');
+  const msg     = document.getElementById('overreaching-msg');
+  if (!a || !banner) return;
+
+  const tsb      = Math.round((a.ctl || 0) - (a.atl || 0));
+  const rampRate = a.rampRate || 0;
+  const alerts   = [];
+
+  if (rampRate > 7) {
+    alerts.push(`Ramp Rate de <strong>${rampRate.toFixed(1)} CTL/semana</strong> — carga a aumentar demasiado rápido. Risco elevado de lesão ou overtraining.`);
+  } else if (rampRate > 5) {
+    alerts.push(`Ramp Rate de <strong>${rampRate.toFixed(1)} CTL/semana</strong> — acima do recomendado (máx. 5). Considera reduzir o volume esta semana.`);
+  }
+
+  if (tsb < -30) {
+    alerts.push(`TSB de <strong>${tsb}</strong> — fadiga muito elevada. O corpo precisa de recuperação antes de qualquer esforço intenso.`);
+  } else if (tsb < -20) {
+    alerts.push(`TSB de <strong>${tsb}</strong> — zona de sobrecarga. Privilegia treinos de recuperação ou endurance leve.`);
+  }
+
+  if (alerts.length) {
+    banner.style.display = '';
+    title.textContent = alerts.length > 1 ? 'Múltiplos alertas de sobrecarga' : 'Alerta de sobrecarga';
+    msg.innerHTML = alerts.join('<br>');
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── FASE DE TREINO ──────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function detectTrainingPhase() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const cutoff   = new Date(today.getTime() - 21 * 86400000);
+
+  const recent = workouts.filter(w => new Date(w.start_date_local) >= cutoff);
+  if (recent.length < 3) return { fase: '---', sub: 'Dados insuficientes', color: 'var(--muted)' };
+
+  // Calcular métricas dos últimos 21 dias
+  const totalTSS  = recent.reduce((s, w) => s + (w.icu_training_load || 0), 0);
+  const avgTSS    = totalTSS / 21; // TSS médio diário
+  const avgIF     = recent.filter(w => w.icu_intensity).reduce((s, w) => s + w.icu_intensity, 0) / Math.max(recent.filter(w => w.icu_intensity).length, 1);
+  const avgDur    = recent.reduce((s, w) => s + (w.moving_time || 0), 0) / recent.length / 3600; // horas médias
+
+  // Detectar fase baseada em IF médio e volume
+  let fase, sub, color;
+
+  if (avgIF >= 0.80) {
+    fase  = '⚡ Intensidade';
+    sub   = `IF médio ${avgIF.toFixed(2)} — treinos de qualidade dominam`;
+    color = 'var(--red)';
+  } else if (avgIF >= 0.70 && avgDur >= 1.2) {
+    fase  = '🏔️ Base + Qualidade';
+    sub   = `IF ${avgIF.toFixed(2)}, ${avgDur.toFixed(1)}h médias — fase mista`;
+    color = 'var(--orange)';
+  } else if (avgIF < 0.65 && avgDur >= 1.0) {
+    fase  = '📦 Volume';
+    sub   = `IF ${avgIF.toFixed(2)}, ${avgDur.toFixed(1)}h médias — acumulação aeróbica`;
+    color = 'var(--green)';
+  } else if (avgTSS < 25 || recent.length <= 4) {
+    fase  = '🔄 Recuperação';
+    sub   = `TSS diário baixo (${avgTSS.toFixed(0)}) — fase de descanso`;
+    color = 'var(--blue)';
+  } else {
+    fase  = '📊 Manutenção';
+    sub   = `IF ${avgIF.toFixed(2)}, TSS/dia ${avgTSS.toFixed(0)} — carga estável`;
+    color = 'var(--muted2)';
+  }
+
+  return { fase, sub, color };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── GRÁFICO VOLUME SEMANAL ──────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartVolume = null;
+
+function renderVolumeChart() {
+  const workouts   = appState.workouts || [];
+  if (!workouts.length) return;
+
+  const yearSelect = document.getElementById('chart-volume-year');
+  if (!yearSelect) return;
+
+  // Popular dropdown se vazio
+  if (yearSelect.options.length === 0) {
+    const years = [...new Set(workouts.map(w => new Date(w.start_date_local).getFullYear()))].sort((a,b) => b-a);
+    years.forEach(y => {
+      const opt = document.createElement('option');
+      opt.value = y; opt.textContent = y;
+      yearSelect.appendChild(opt);
+    });
+  }
+
+  const selectedYear = parseInt(yearSelect.value) || new Date().getFullYear();
+
+  function getWeekStart(date) {
+    const d = new Date(date); d.setHours(0,0,0,0);
+    d.setDate(d.getDate() - d.getDay()); return d;
+  }
+  function fmtWeek(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  // Agrupar por semana
+  const weekMap = new Map();
+  workouts
+    .filter(w => new Date(w.start_date_local).getFullYear() === selectedYear)
+    .forEach(w => {
+      const ws  = getWeekStart(new Date(w.start_date_local));
+      const key = ws.toISOString().split('T')[0];
+      if (!weekMap.has(key)) weekMap.set(key, { ws, km: 0, tss: 0, elev: 0 });
+      const e = weekMap.get(key);
+      e.km   += (w.distance || 0) / 1000;
+      e.tss  += (w.icu_training_load || 0);
+      e.elev += (w.total_elevation_gain || 0);
+    });
+
+  const weeks  = [...weekMap.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  const labels = weeks.map(([,v]) => fmtWeek(v.ws));
+  const kmData = weeks.map(([,v]) => parseFloat(v.km.toFixed(1)));
+  const tssData= weeks.map(([,v]) => Math.round(v.tss));
+
+  const ctx = document.getElementById('chart-volume')?.getContext('2d');
+  if (!ctx) return;
+  if (chartVolume) chartVolume.destroy();
+
+  chartVolume = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Km',
+          data: kmData,
+          backgroundColor: 'rgba(232,93,4,0.7)',
+          borderRadius: 3,
+          yAxisID: 'y'
+        },
+        {
+          label: 'TSS',
+          data: tssData,
+          type: 'line',
+          borderColor: 'rgba(12,12,16,0.4)',
+          backgroundColor: 'transparent',
+          borderWidth: 1.5,
+          pointRadius: 2,
+          tension: 0.3,
+          yAxisID: 'y2'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      interaction: { intersect: false, mode: 'index' },
+      scales: {
+        x: {
+          grid: { color: 'rgba(12,12,16,0.06)' },
+          ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 10 }, maxTicksLimit: 12 }
+        },
+        y: {
+          position: 'left',
+          grid: { color: 'rgba(12,12,16,0.06)' },
+          ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 10 } },
+          title: { display: true, text: 'km', color: 'rgba(12,12,16,0.3)', font: { size: 9 } }
+        },
+        y2: {
+          position: 'right',
+          grid: { display: false },
+          ticks: { color: 'rgba(12,12,16,0.3)', font: { size: 10 } },
+          title: { display: true, text: 'TSS', color: 'rgba(12,12,16,0.3)', font: { size: 9 } }
+        }
+      },
+      plugins: {
+        legend: { labels: { color: 'rgba(12,12,16,0.55)', font: { size: 11 }, boxWidth: 12, padding: 12 } },
+        tooltip: {
+          backgroundColor: 'rgba(12,12,16,0.9)',
+          titleColor: 'rgba(245,242,235,0.9)', bodyColor: 'rgba(245,242,235,0.7)',
+          titleFont: { size: 12 }, bodyFont: { size: 11 }, padding: 10,
+          callbacks: { label: c => c.dataset.label === 'Km' ? ` ${c.raw} km` : ` ${c.raw} TSS` }
+        }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── PLANO 7 DIAS ────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let plan7Data = null;
+
+async function generatePlan7() {
+  const btn      = document.getElementById('btn-plan7-analyze');
+  const progress = document.getElementById('plan7-progress');
+  const label    = document.getElementById('plan7-progress-label');
+  const fill     = document.getElementById('plan7-progress-fill');
+  const grid     = document.getElementById('plan7-grid');
+  const exportBtn= document.getElementById('btn-plan7-export');
+
+  btn.disabled = true;
+  progress.style.display = '';
+  fill.style.width = '10%';
+  label.textContent = 'A sincronizar dados...';
+
+  try {
+    await fetchIntervalsData();
+    fill.style.width = '30%';
+    label.textContent = 'A gerar plano de 7 dias com IA...';
+
+    const ftp = getActiveFtp();
+    const dur = parseInt(document.getElementById('duration-select').value);
+
+    const res = await fetch(`${API_BASE}/generate-plan7`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        athleteData:    {...(appState.athleteData||{}), ftp},
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration:       dur,
+        model:          selectedModel,
+        provider:       selectedProvider
+      })
+    });
+
+    fill.style.width = '90%';
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar plano');
+
+    plan7Data = data;
+    fill.style.width = '100%';
+    label.textContent = 'Plano gerado!';
+
+    renderPlan7(data);
+    exportBtn.style.display = '';
+
+    // Actualizar range de datas
+    const today = new Date();
+    const end   = new Date(today); end.setDate(today.getDate()+6);
+    document.getElementById('plan7-date-range').textContent =
+      `${today.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})} — ${end.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})}`;
+
+    // Agendar notificação push se permitido
+    schedulePushNotification(data.plano);
+
+  } catch(err) {
+    label.textContent = 'Erro: ' + err.message;
+    fill.style.background = 'var(--red)';
+  } finally {
+    setTimeout(() => { progress.style.display = 'none'; fill.style.width='0%'; fill.style.background='var(--orange)'; }, 2000);
+    btn.disabled = false;
+  }
+}
+
+const ICONS7 = {
+  recovery:'🔄', endurance:'📊', tempo:'🎵', sweetspot:'🎯',
+  threshold:'💪', overunder:'🔀', vo2max:'⚡', anaerobic:'🚀', sprint:'💥', descanso:'😴'
+};
+
+function renderPlan7(data) {
+  const grid  = document.getElementById('plan7-grid');
+  const plano = data.plano || [];
+
+  grid.innerHTML = plano.map(day => {
+    if (day.descanso) {
+      return `<div style="background:var(--paper2);border:0.5px solid var(--border);border-radius:10px;padding:14px 16px;display:flex;gap:14px;align-items:center">
+        <div style="font-size:28px;flex-shrink:0">😴</div>
+        <div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:2px">DIA ${day.dia}</div>
+          <div style="font-size:16px;font-weight:600;color:var(--ink)">Descanso</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">${day.justificacao||''}</div>
+        </div>
+      </div>`;
+    }
+
+    const typeKey = day.tipo.toLowerCase().replace(/\s+/g,'').replace('-','');
+    const icon = ICONS7[typeKey] || '🚴';
+    const miniViz = buildIntervalBars({rawIntervals: day.rawIntervals}, 22);
+
+    return `<div style="background:var(--paper2);border:0.5px solid var(--border);border-radius:10px;overflow:hidden" id="plan7-day-${day.dia}">
+      <div style="display:grid;grid-template-columns:90px 1fr auto;align-items:center;gap:10px;padding:12px 14px;cursor:pointer" onclick="togglePlan7Detail(${day.dia})">
+        <div>
+          <div style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:2px">DIA ${day.dia}</div>
+          <div style="font-size:14px;font-weight:600;color:var(--ink)">${icon} ${day.tipo}</div>
+          <div style="font-size:10px;color:var(--orange);font-family:'JetBrains Mono',monospace;margin-top:1px">${day.intensity}% · ${day.power}W</div>
+        </div>
+        <div style="flex:1;min-width:0">${miniViz}</div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:100px">
+          <div style="display:flex;gap:4px;align-items:baseline">
+            <span style="font-size:14px;font-weight:600;color:var(--ink)">${day.tss} TSS</span>
+            <span style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace">${day.duration}min</span>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="wk-btn-zwo" onclick="event.stopPropagation();downloadPlan7ZWO(${day.dia})">📥 .zwo</button>
+            <button class="wk-btn-detail" id="plan7-detail-btn-${day.dia}">▼</button>
+          </div>
+        </div>
+      </div>
+      <div id="plan7-detail-${day.dia}" style="display:none;border-top:0.5px solid var(--border);padding:12px 14px;background:var(--paper)">
+        <div class="wk-struct">${day.description}</div>
+        <div class="wk-just">${day.justificacao||''}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function togglePlan7Detail(dia) {
+  const detail = document.getElementById(`plan7-detail-${dia}`);
+  const btn    = document.getElementById(`plan7-detail-btn-${dia}`);
+  if (!detail) return;
+  const open = detail.style.display !== 'none';
+  detail.style.display = open ? 'none' : 'block';
+  if (btn) btn.textContent = open ? '▼' : '▲';
+}
+
+function downloadPlan7ZWO(dia) {
+  if (!plan7Data) return;
+  const day = plan7Data.plano.find(d => d.dia === dia);
+  if (!day || day.descanso) return;
+  const blob = new Blob([day.zwoContent], {type:'application/xml'});
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a'); a.href=url; a.download=day.zwoName;
+  document.body.appendChild(a); a.click(); URL.revokeObjectURL(url); a.remove();
+}
+
+async function exportPlan7() {
+  if (!plan7Data) return;
+  const btn = document.getElementById('btn-plan7-export');
+  btn.disabled = true; btn.textContent = '⏳ A preparar...';
+
+  try {
+    // Usar JSZip via CDN (carregado dinamicamente)
+    if (!window.JSZip) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        s.onload = resolve; s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    const zip = new window.JSZip();
+    plan7Data.plano.forEach(day => {
+      if (!day.descanso && day.zwoContent) {
+        zip.file(day.zwoName, day.zwoContent);
+      }
+    });
+
+    const content = await zip.generateAsync({type:'blob'});
+    const today   = new Date().toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'_');
+    const url     = URL.createObjectURL(content);
+    const a       = document.createElement('a'); a.href=url; a.download=`plano_7dias_${today}.zip`;
+    document.body.appendChild(a); a.click(); URL.revokeObjectURL(url); a.remove();
+    btn.textContent = '✅ Exportado!';
+    setTimeout(() => { btn.textContent = '📦 Exportar todos (.zip)'; btn.disabled = false; }, 2000);
+  } catch(err) {
+    btn.textContent = '❌ Erro';
+    setTimeout(() => { btn.textContent = '📦 Exportar todos (.zip)'; btn.disabled = false; }, 2000);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── ANÁLISE PÓS-TREINO ──────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function runPostTrainingAnalysis() {
+  const btn       = document.getElementById('btn-post-analysis');
+  const container = document.getElementById('post-analysis-result');
+  btn.disabled = true;
+  btn.textContent = '⏳ A sincronizar...';
+  container.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:16px">A sincronizar e analisar...</div>';
+
+  try {
+    // Sincronizar primeiro
+    await fetchIntervalsData();
+    btn.textContent = '⏳ A analisar...';
+
+    const workouts = appState.workouts || [];
+    if (!workouts.length) throw new Error('Sem treinos para analisar.');
+
+    // Treino mais recente
+    const latest = [...workouts].sort((a,b) => new Date(b.start_date_local) - new Date(a.start_date_local))[0];
+
+    // Treino planeado (qualquer da lista dos 9)
+    const planned = appState.lastPlannedWorkout || null;
+
+    const res = await fetch(`${API_BASE}/post-training-analysis`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        executedWorkout: latest,
+        plannedWorkout:  planned,
+        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp()},
+        model:           selectedModel,
+        provider:        selectedProvider
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro na análise');
+
+    renderPostAnalysis(latest, planned, data.analysis);
+  } catch(err) {
+    container.innerHTML = `<div style="color:var(--red);font-size:12px;padding:12px">${err.message}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '🧠 Analisar pós-treino';
+  }
+}
+
+function renderPostAnalysis(executed, planned, analysis) {
+  const container = document.getElementById('post-analysis-result');
+  const execDate  = new Date(executed.start_date_local).toLocaleDateString('pt-PT',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+  const execMins  = Math.round((executed.moving_time||executed.elapsed_time||0)/60);
+  const execNP    = Math.round(executed.icu_weighted_avg_watts||0);
+  const execTSS   = Math.round(executed.icu_training_load||0);
+
+  const notaColor = analysis.nota_geral?.startsWith('A') ? 'var(--green)'
+    : analysis.nota_geral?.startsWith('B') ? 'var(--orange)'
+    : analysis.nota_geral?.startsWith('C') ? 'var(--gold)' : 'var(--red)';
+
+  const positivos = (analysis.pontos_positivos||[]).map(p => `<li style="margin-bottom:3px">✅ ${p}</li>`).join('');
+  const melhoria  = (analysis.pontos_melhoria||[]).map(p => `<li style="margin-bottom:3px">💡 ${p}</li>`).join('');
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:flex-start;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+      <div style="background:var(--paper3);border:0.5px solid var(--border);border-radius:10px;padding:12px 16px;text-align:center;min-width:80px">
+        <div style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:4px">NOTA</div>
+        <div style="font-size:32px;font-weight:700;color:${notaColor};letter-spacing:-1px">${analysis.nota_geral||'—'}</div>
+      </div>
+      <div style="flex:1;min-width:200px">
+        <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:4px">${execDate} · ${executed.name||'Treino'}</div>
+        <div style="font-size:13px;color:var(--muted);line-height:1.7">${analysis.resumo||''}</div>
+        <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap">
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execMins}min</span>
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execNP}W NP</span>
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execTSS} TSS</span>
+        </div>
+      </div>
+    </div>
+    ${positivos ? `<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--green);font-weight:600;text-transform:uppercase;letter-spacing:0.8px;font-family:'JetBrains Mono',monospace;margin-bottom:6px">Pontos positivos</div><ul style="list-style:none;font-size:12px;color:var(--muted);line-height:1.65">${positivos}</ul></div>` : ''}
+    ${melhoria ? `<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--orange);font-weight:600;text-transform:uppercase;letter-spacing:0.8px;font-family:'JetBrains Mono',monospace;margin-bottom:6px">A melhorar</div><ul style="list-style:none;font-size:12px;color:var(--muted);line-height:1.65">${melhoria}</ul></div>` : ''}
+    ${analysis.impacto_carga ? `<div style="background:var(--paper3);border-left:2px solid var(--orange);padding:9px 11px;border-radius:0 6px 6px 0;font-size:12px;color:var(--muted);margin-bottom:8px">${analysis.impacto_carga}</div>` : ''}
+    ${analysis.recomendacao_proxima ? `<div style="background:var(--blue-dim,rgba(37,99,235,0.06));border-left:2px solid var(--blue);padding:9px 11px;border-radius:0 6px 6px 0;font-size:12px;color:var(--muted)"><strong style="color:var(--blue)">Próximo treino:</strong> ${analysis.recomendacao_proxima}</div>` : ''}
+    ${analysis.comparacao ? `<div style="margin-top:8px;font-size:11px;color:var(--muted);font-style:italic">Comparação: ${analysis.comparacao}</div>` : ''}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── NOTIFICAÇÕES PUSH PWA ───────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function requestPushPermission() {
+  if (!('Notification' in window)) return false;
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') return false;
+  const perm = await Notification.requestPermission();
+  return perm === 'granted';
+}
+
+async function schedulePushNotification(plano) {
+  if (!plano || !plano.length) return;
+  const granted = await requestPushPermission();
+  if (!granted) return;
+
+  // Cancelar alarmes anteriores
+  if (window._pushAlarms) window._pushAlarms.forEach(t => clearTimeout(t));
+  window._pushAlarms = [];
+
+  plano.forEach(day => {
+    if (day.descanso) return;
+
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + (day.dia - 1));
+    targetDate.setHours(9, 0, 0, 0);
+
+    const now  = Date.now();
+    const diff = targetDate.getTime() - now;
+    if (diff <= 0) return; // Já passou
+
+    const t = setTimeout(() => {
+      if (Notification.permission !== 'granted') return;
+      const notif = new Notification('🚴 Treino de hoje', {
+        body:    `${day.tipo} — ${day.duration}min @ ${day.intensity}% FTP (~${day.tss} TSS)`,
+        icon:    '/favicon.ico',
+        badge:   '/favicon.ico',
+        tag:     `treino-dia-${day.dia}`,
+        requireInteraction: false
+      });
+      notif.onclick = () => { window.focus(); notif.close(); };
+    }, diff);
+
+    window._pushAlarms.push(t);
+  });
+
+  console.log(`📅 ${plano.filter(d=>!d.descanso).length} notificações agendadas para as 9h`);
+}
+
+// Pedir permissão push ao carregar (silenciosamente)
+window.addEventListener('load', () => {
+  if ('Notification' in window && Notification.permission === 'default') {
+    // Não pedir logo — só quando o utilizador gerar o plano
+  }
+});

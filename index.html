@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v52 - Dashboard Inteligente</title>
+<title>Treino App v54 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -817,7 +817,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v52</div>
+      <div class="header-title">TREINO <em>APP</em> v54</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -896,10 +896,22 @@ footer {
 <nav class="tab-nav">
   <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
+  <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
 </nav>
 
 <main>
   <div id="alert-container"></div>
+
+  <!-- Banner overreaching — aparece dinamicamente -->
+  <div id="overreaching-banner" style="display:none;background:rgba(192,57,43,0.1);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px;display:none">
+    <div style="display:flex;align-items:flex-start;gap:10px">
+      <div style="font-size:20px;flex-shrink:0">⚠️</div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:var(--red);margin-bottom:4px" id="overreaching-title">Alerta de Sobrecarga</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.65" id="overreaching-msg"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- ══ TAB: DASHBOARD ══ -->
   <div id="tab-dashboard" class="tab-panel active">
@@ -1039,7 +1051,49 @@ footer {
 
   </div> <!-- /tab-dashboard -->
 
-  <!-- ══ TAB: FEATURES ══ -->
+  <!-- ══ TAB: 7 DIAS ══ -->
+  <div id="tab-plan7" class="tab-panel">
+    <div style="padding:18px 20px">
+
+      <!-- Header da tab -->
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+        <div>
+          <div class="section-label" style="margin:0 0 4px">Plano de 7 dias</div>
+          <div style="font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="plan7-date-range">—</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-plan7-analyze" class="btn-analyze" onclick="generatePlan7()" style="display:flex;align-items:center;gap:6px">
+            🧠 Analisar e gerar plano
+          </button>
+          <button id="btn-plan7-export" class="btn-refresh" onclick="exportPlan7()" style="display:none">
+            📦 Exportar todos (.zip)
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de progresso -->
+      <div id="plan7-progress" style="display:none;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+          <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="plan7-progress-label">A gerar plano...</div>
+        </div>
+        <div style="height:3px;background:var(--border);border-radius:2px">
+          <div id="plan7-progress-fill" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
+        </div>
+      </div>
+
+      <!-- Grid dos 7 dias -->
+      <div id="plan7-grid" style="display:flex;flex-direction:column;gap:8px">
+        <div style="text-align:center;padding:3rem;color:var(--muted)">
+          <div style="font-size:32px;margin-bottom:12px">📅</div>
+          <div style="font-size:14px">Clica em "Analisar e gerar plano" para criar o teu plano de 7 dias</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══ TAB: PÓS-TREINO ══ (secção dentro de Features) -->
+
   <div id="tab-features" class="tab-panel">
 
     <div class="section-label" style="margin-top:0">Métricas de Treino</div>
@@ -1060,6 +1114,11 @@ footer {
           <div class="metric-lbl">Monotonia de treino</div>
           <div class="metric-val" id="feat-monotony">---</div>
           <div class="metric-sub" id="feat-monotony-sub">Últimas 4 semanas</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-lbl">Fase de treino</div>
+          <div class="metric-val" id="feat-fase" style="font-size:16px">---</div>
+          <div class="metric-sub" id="feat-fase-sub">Últimos 21 dias</div>
         </div>
       </div>
     </div>
@@ -1117,6 +1176,16 @@ footer {
     </div>
 
     <div class="section-label">Gráficos</div>
+
+    <!-- Gráfico volume semanal -->
+    <div class="feat-section">
+      <div class="chart-header">
+        <div class="feat-section-title" style="margin:0">Volume Semanal — Km &amp; TSS</div>
+        <select class="chart-select" id="chart-volume-year" onchange="renderVolumeChart()">
+        </select>
+      </div>
+      <canvas id="chart-volume" class="feat-chart" height="160"></canvas>
+    </div>
     <div class="feat-section">
       <div class="chart-header">
         <div class="feat-section-title" style="margin:0">CTL — fitness &nbsp;/&nbsp; ATL — fadiga &nbsp;/&nbsp; TSB — forma</div>
@@ -1158,7 +1227,18 @@ footer {
     </div>
     <div class="feat-section">
       <div class="feat-section-title">Planeado vs Executado</div>
-      <div id="feat-compare"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div></div>
+      <div id="feat-compare"><div style="color:var(--muted);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div></div>
+    </div>
+
+    <!-- Análise pós-treino com IA -->
+    <div class="feat-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+        <div class="feat-section-title" style="margin:0">Análise Pós-Treino</div>
+        <button class="btn-refresh" id="btn-post-analysis" onclick="runPostTrainingAnalysis()">🧠 Analisar pós-treino</button>
+      </div>
+      <div id="post-analysis-result">
+        <div style="color:var(--muted);font-size:12px;text-align:center;padding:20px 0">Clica em "Analisar pós-treino" para sincronizar e obter feedback da IA</div>
+      </div>
     </div>
     <div class="feat-section">
       <div class="feat-section-title">Previsão TSB — Próximos 7 dias</div>
@@ -1183,7 +1263,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v52 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v54 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
