@@ -1971,6 +1971,7 @@ async function generatePlan7() {
 
     renderPlan7(data);
     exportBtn.style.display = '';
+    document.getElementById('btn-plan7-mywhoosh').style.display = '';
 
     // Actualizar range de datas
     const today = new Date();
@@ -2059,6 +2060,47 @@ function downloadPlan7ZWO(dia) {
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a'); a.href=url; a.download=day.zwoName;
   document.body.appendChild(a); a.click(); URL.revokeObjectURL(url); a.remove();
+}
+
+async function uploadPlan7ToMyWhoosh() {
+  if (!plan7Data) return;
+  const btn = document.getElementById('btn-plan7-mywhoosh');
+  btn.disabled = true;
+
+  const treinos = plan7Data.plano.filter(d => !d.descanso && d.zwoContent);
+  let enviados = 0, erros = 0;
+
+  for (const day of treinos) {
+    btn.textContent = `📤 A enviar ${day.dia}/7...`;
+    try {
+      const res = await fetch(`${API_BASE}/mywhoosh-upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret:      CONFIG.uploadSecret,
+          zwoContent:  day.zwoContent,
+          workoutName: day.zwoName.replace('.zwo',''),
+          ftp:         getActiveFtp() || 200
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) { enviados++; }
+      else { erros++; console.warn(`Erro dia ${day.dia}:`, data.error); }
+    } catch(e) { erros++; }
+    // Pausa entre uploads para não sobrecarregar a API
+    await new Promise(r => setTimeout(r, 1500));
+  }
+
+  btn.disabled = false;
+  if (erros === 0) {
+    btn.textContent = `✅ ${enviados} treinos enviados!`;
+    setTimeout(() => { btn.textContent = '📤 Enviar tudo MyWhoosh'; }, 3000);
+    showAlert(`✅ ${enviados} treinos enviados para o MyWhoosh!`, 'success');
+  } else {
+    btn.textContent = `⚠️ ${enviados} enviados, ${erros} erros`;
+    setTimeout(() => { btn.textContent = '📤 Enviar tudo MyWhoosh'; }, 4000);
+    showAlert(`${enviados} enviados, ${erros} com erro.`, 'error');
+  }
 }
 
 async function exportPlan7() {
