@@ -47,66 +47,6 @@ const ZONES = {
   z7_vo2max:{min:108,max:120}, z8_anaerobic:{min:121,max:150}, z9_sprint:{min:150,max:300}
 };
 
-function sanitizeDay(day, targetDuration) {
-  const s = JSON.parse(JSON.stringify(day));
-
-  // Normalizar aquecimento
-  if (!Array.isArray(s.aquecimento) || s.aquecimento.length === 0) {
-    s.aquecimento = buildWarmupSteps(8, s.tipo);
-  }
-  s.aquecimento = s.aquecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
-  if (s.aquecimento.length === 0) s.aquecimento = [{duracao:5, zona:'z2_endurance'}];
-  const wuTotal = s.aquecimento.reduce((sum,x) => sum+x.duracao, 0);
-  if (wuTotal < 5)  s.aquecimento[s.aquecimento.length-1].duracao += (5 - wuTotal);
-  if (wuTotal > 12) { const f=12/wuTotal; s.aquecimento=s.aquecimento.map(x=>({...x,duracao:Math.max(1,Math.round(x.duracao*f))})); }
-
-  // Normalizar arrefecimento
-  if (!Array.isArray(s.arrefecimento) || s.arrefecimento.length === 0) {
-    s.arrefecimento = [{duracao:5, zona:'z1_recovery'}];
-  }
-  s.arrefecimento = s.arrefecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
-  if (s.arrefecimento.length === 0) s.arrefecimento = [{duracao:5, zona:'z1_recovery'}];
-  const cdTotal = s.arrefecimento.reduce((sum,x) => sum+x.duracao, 0);
-  if (cdTotal < 3) s.arrefecimento[s.arrefecimento.length-1].duracao += (3 - cdTotal);
-  if (cdTotal > 8) { const f=8/cdTotal; s.arrefecimento=s.arrefecimento.map(x=>({...x,duracao:Math.max(1,Math.round(x.duracao*f))})); }
-
-  // Normalizar blocos — máx 20min cada
-  if (!Array.isArray(s.blocos) || s.blocos.length === 0) {
-    const workTime = targetDuration - s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) - s.arrefecimento.reduce((sum,x)=>sum+x.duracao,0);
-    s.blocos = [{duracao: workTime, zona:'z2_endurance', descanso:0}];
-  }
-  s.blocos = s.blocos.filter(b => ZONES[b.zona]).map(b => ({
-    zona: b.zona,
-    duracao: Math.min(Math.max(b.duracao||5, 1), 20),
-    descanso: b.descanso !== undefined ? Math.min(Math.max(b.descanso, 0), 3) : 0
-  }));
-  if (s.blocos.length === 0) s.blocos = [{duracao:10, zona:'z2_endurance', descanso:0}];
-  // Último bloco sem descanso
-  s.blocos[s.blocos.length-1].descanso = 0;
-
-  // Calcular total actual
-  const calcTotal = () =>
-    s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) +
-    s.blocos.reduce((sum,b)=>sum+b.duracao+(b.descanso||0),0) +
-    s.arrefecimento.reduce((sum,x)=>sum+x.duracao,0);
-
-  // Ajustar blocos para fechar a duração exacta
-  let remaining = targetDuration - calcTotal();
-  if (remaining !== 0 && s.blocos.length > 0) {
-    for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
-      const b = s.blocos[i];
-      const canAdd = remaining > 0
-        ? Math.min(remaining, 20 - b.duracao)
-        : Math.max(remaining, 1 - b.duracao);
-      b.duracao += canAdd;
-      remaining -= canAdd;
-    }
-  }
-
-  s.duracao_total = calcTotal();
-  return s;
-}
-
 
 function zonePower(z) { const z2=ZONES[z]; return z2?rnd(z2.min,z2.max):60; }
 
@@ -148,40 +88,47 @@ function sanitizePlan(day, targetDuration) {
 
   if (s.blocos.length === 0) s.blocos = [{ zona: 'z2_endurance', duracao: 10, descanso: 0 }];
 
-  // Calcular total actual
+  // Calcular espaço disponível para blocos
+  const wuDur  = s.aquecimento.reduce((sum,x)=>sum+x.duracao,0);
+  const cdDur  = s.arrefecimento.reduce((sum,x)=>sum+x.duracao,0);
+  const budget = targetDuration - wuDur - cdDur;
+
+  if (budget > 0) {
+    const blocoRef        = s.blocos[0];
+    const duracaoPorBloco = blocoRef.duracao + (blocoRef.descanso || 0);
+    let numBlocos = duracaoPorBloco > 0 ? Math.max(1, Math.floor(budget / duracaoPorBloco)) : 1;
+
+    const zonaRef = blocoRef.zona;
+    const descRef = blocoRef.descanso || 0;
+    const durRef  = Math.min(blocoRef.duracao, 20);
+
+    s.blocos = Array.from({ length: numBlocos }, (_, i) => ({
+      zona: zonaRef, duracao: durRef,
+      descanso: i < numBlocos - 1 ? descRef : 0
+    }));
+
+    // Ajuste fino
+    let remaining = budget - s.blocos.reduce((sum,b)=>sum+b.duracao+b.descanso,0);
+    for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
+      const b = s.blocos[i];
+      const canAdd = remaining > 0 ? Math.min(remaining, 20 - b.duracao) : Math.max(remaining, 1 - b.duracao);
+      b.duracao += canAdd; remaining -= canAdd;
+    }
+    // Ajuste no arrefecimento se necessário
+    remaining = targetDuration - wuDur - s.blocos.reduce((sum,b)=>sum+b.duracao+b.descanso,0) - cdDur;
+    if (remaining !== 0 && s.arrefecimento.length > 0) {
+      s.arrefecimento[s.arrefecimento.length-1].duracao = Math.max(1, s.arrefecimento[s.arrefecimento.length-1].duracao + remaining);
+    }
+  } else {
+    s.blocos = [{ zona: s.blocos[0].zona, duracao: Math.max(1, targetDuration - wuDur - cdDur), descanso: 0 }];
+  }
+
+  // Calcular total
   const calcT = (w) => w.aquecimento.reduce((s,x)=>s+x.duracao,0)
     + w.blocos.reduce((s,b)=>s+b.duracao+(b.descanso||0),0)
     + w.arrefecimento.reduce((s,x)=>s+x.duracao,0);
 
-  let remaining = targetDuration - calcT(s);
-
-  // Ajustar blocos existentes primeiro
-  for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
-    const b = s.blocos[i];
-    const canAdd = remaining > 0 ? Math.min(remaining, 20 - b.duracao) : Math.max(remaining, 1 - b.duracao);
-    b.duracao += canAdd;
-    remaining -= canAdd;
-  }
-
-  // Se ainda sobrar, adicionar novos blocos
-  if (remaining > 0) {
-    const zonaRef = s.blocos[s.blocos.length - 1]?.zona || 'z2_endurance';
-    const descRef = s.blocos.length > 1 ? (s.blocos[0].descanso || 0) : 0;
-    while (remaining > 0) {
-      const newDur = Math.min(remaining, 20);
-      s.blocos.splice(s.blocos.length - 1, 0, { zona: zonaRef, duracao: newDur, descanso: descRef });
-      remaining -= newDur + descRef;
-    }
-  }
-
-  // Último ajuste no arrefecimento se necessário
-  remaining = targetDuration - calcT(s);
-  if (remaining !== 0 && s.arrefecimento.length > 0) {
-    s.arrefecimento[s.arrefecimento.length - 1].duracao = Math.max(1,
-      s.arrefecimento[s.arrefecimento.length - 1].duracao + remaining);
-  }
-
-  s.duracao_total = targetDuration;
+  s.duracao_total = calcT(s);
   return s;
 }
 

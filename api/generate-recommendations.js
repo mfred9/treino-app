@@ -160,39 +160,62 @@ function sanitize(w, targetDuration) {
     s.blocos = [{ zona: 'z2_endurance', duracao: 10, descanso: 0 }];
   }
 
-  let remaining = targetDuration - calcTotal(s);
+  // Calcular espaço disponível para blocos
+  const wuDur   = s.aquecimento.reduce((sum, x) => sum + x.duracao, 0);
+  const cdDur   = s.arrefecimento.reduce((sum, x) => sum + x.duracao, 0);
+  const workBudget = targetDuration - wuDur - cdDur;
 
-  // Primeira passagem: distribuir pelos blocos existentes
-  if (remaining !== 0) {
-    for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
-      const b = s.blocos[i];
-      const canAdd = remaining > 0
-        ? Math.min(remaining, 20 - b.duracao)
-        : Math.max(remaining, 1 - b.duracao);
-      b.duracao += canAdd;
-      remaining -= canAdd;
+  if (workBudget <= 0) {
+    // Aquecimento + arrefecimento já excedem o target — reduzir ambos
+    const scale = targetDuration / (wuDur + cdDur + 5);
+    s.aquecimento = s.aquecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * scale)) }));
+    s.arrefecimento = [{ duracao: Math.max(1, Math.round(cdDur * scale)), zona: 'z1_recovery' }];
+    s.blocos = [{ zona: s.blocos[0].zona, duracao: targetDuration - s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) - s.arrefecimento[0].duracao, descanso: 0 }];
+  } else {
+    // Ajustar número de blocos para caber no workBudget
+    const blocoRef = s.blocos[0];
+    const duracaoPorBloco = blocoRef.duracao + (blocoRef.descanso || 0);
+
+    if (duracaoPorBloco > 0) {
+      // Quantos blocos cabem exactamente?
+      let numBlocos = Math.floor(workBudget / duracaoPorBloco);
+      if (numBlocos < 1) numBlocos = 1;
+
+      // Reconstruir blocos com o número correcto
+      const zonaRef = s.blocos[0].zona;
+      const descRef = s.blocos[0].descanso || 0;
+      const durRef  = Math.min(blocoRef.duracao, 20);
+
+      s.blocos = Array.from({ length: numBlocos }, (_, i) => ({
+        zona:     zonaRef,
+        duracao:  durRef,
+        descanso: i < numBlocos - 1 ? descRef : 0  // último bloco sem descanso
+      }));
+
+      // Ajuste fino para fechar exactamente o target
+      let remaining = targetDuration - wuDur - cdDur
+        - s.blocos.reduce((sum, b) => sum + b.duracao + b.descanso, 0);
+
+      // Distribuir remaining pelos blocos
+      for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
+        const b = s.blocos[i];
+        const canAdd = remaining > 0
+          ? Math.min(remaining, 20 - b.duracao)
+          : Math.max(remaining, 1 - b.duracao);
+        b.duracao += canAdd;
+        remaining -= canAdd;
+      }
+
+      // Se ainda sobra, adicionar ao arrefecimento
+      remaining = targetDuration - wuDur - s.blocos.reduce((sum,b)=>sum+b.duracao+b.descanso,0) - cdDur;
+      if (remaining !== 0 && s.arrefecimento.length > 0) {
+        s.arrefecimento[s.arrefecimento.length-1].duracao = Math.max(1,
+          s.arrefecimento[s.arrefecimento.length-1].duracao + remaining);
+      }
     }
   }
 
-  // Se ainda sobrar tempo (blocos todos a 20min), adicionar novos blocos do mesmo tipo
-  if (remaining > 0) {
-    const zonaRef = s.blocos[s.blocos.length - 1]?.zona || 'z2_endurance';
-    const descRef = s.blocos[s.blocos.length - 2]?.descanso || 0;
-    while (remaining > 0) {
-      const newDur = Math.min(remaining, 20);
-      // Inserir antes do último bloco (que não tem descanso)
-      const insertPos = Math.max(0, s.blocos.length - 1);
-      s.blocos.splice(insertPos, 0, { zona: zonaRef, duracao: newDur, descanso: descRef });
-      remaining -= newDur + descRef;
-    }
-  }
-
-  // Se falta tempo (blocos todos a 1min), aumentar arrefecimento
-  if (remaining < 0 && s.arrefecimento.length > 0) {
-    const last = s.arrefecimento[s.arrefecimento.length - 1];
-    last.duracao = Math.max(1, last.duracao + remaining);
-    remaining = targetDuration - calcTotal(s);
-  }
+  s.duracao_total = targetDuration;
   s.duracao_total = calcTotal(s);
   return s;
 }
