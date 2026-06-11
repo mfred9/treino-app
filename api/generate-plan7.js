@@ -12,7 +12,17 @@ async function callAI(prompt, cfg) {
         { method:'POST', headers:{'Content-Type':'application/json'}, signal: controller.signal,
           body: JSON.stringify({ contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.7,responseMimeType:'application/json',maxOutputTokens:16000}}) }
       );
-      if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
+      if (res.status === 503 || res.status === 429) {
+      console.log(`Gemini ${res.status} — fallback para flash-lite`);
+      const fb = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`,
+        { method:'POST', headers:{'Content-Type':'application/json'}, signal: controller.signal,
+          body: JSON.stringify({ contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.7,responseMimeType:'application/json',maxOutputTokens:16000}}) }
+      );
+      if (!fb.ok) throw new Error(`Gemini fallback ${fb.status}`);
+      const fd = await fb.json();
+      raw = fd.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
       const d = await res.json();
       raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
     } else {

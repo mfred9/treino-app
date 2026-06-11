@@ -9,6 +9,16 @@ async function callAI(prompt, cfg) {
       { method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.6,responseMimeType:'application/json',maxOutputTokens:4096}}) }
     );
+    // Fallback para Gemini Flash-Lite se 503 ou 429
+    if (res.status === 503 || res.status === 429) {
+      const fallbackModel = 'gemini-2.5-flash-lite';
+      console.log(`Gemini ${res.status} — a tentar fallback: ${fallbackModel}`);
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${fallbackModel}:generateContent?key=${apiKey}`,
+        { method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.6,responseMimeType:'application/json',maxOutputTokens:4096}}) }
+      );
+    }
     if (!res.ok) throw new Error(`Gemini ${res.status}`);
     const d = await res.json();
     raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';

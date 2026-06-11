@@ -19,7 +19,19 @@ async function callAI(prompt, cfg, tentativa = 0) {
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
         fetchOpts(null, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
       );
-      if ((res.status === 429 || res.status === 503) && tentativa < 2) { clearTimeout(timer); await new Promise(r => setTimeout(r, 3000)); return callAI(prompt, cfg, tentativa+1); }
+      if ((res.status === 429 || res.status === 503) && tentativa < 1) {
+        clearTimeout(timer);
+        await new Promise(r => setTimeout(r, 2000));
+        return callAI(prompt, cfg, tentativa+1);
+      }
+      // Fallback para Flash-Lite se continua a falhar
+      if ((res.status === 429 || res.status === 503) && tentativa >= 1) {
+        const fallbackModel = 'gemini-2.5-flash-lite';
+        console.log(`Gemini ${res.status} tentativa ${tentativa} — fallback: ${fallbackModel}`);
+        const fallbackCfg = { ...cfg, model: fallbackModel };
+        clearTimeout(timer);
+        return callAI(prompt, fallbackCfg, 0);
+      }
       if (!res.ok) throw new Error(`Gemini ${res.status}`);
       const d = await res.json();
       raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
