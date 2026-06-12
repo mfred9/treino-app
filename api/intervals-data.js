@@ -105,12 +105,19 @@ export default async function handler(req, res) {
 
       if (wRes.ok) {
         const wList = await wRes.json();
+        console.log(`[wellness] Total registos recebidos: ${wList.length}`);
+        wList.forEach(w => {
+          const campos = Object.entries(w).filter(([k,v]) => v !== null && v !== undefined && k !== 'id').map(([k,v]) => `${k}=${v}`);
+          console.log(`[wellness] ${w.id}: ${campos.join(', ') || '(sem dados)'}`);
+        });
+
         // Pegar registo mais recente com dados
         const recent = [...wList].reverse().find(w =>
           w.sleepSecs || w.sleepScore || w.hrv || w.restingHR ||
           w.mentalEnergy || w.physicalEnergy || w.spO2
         );
         if (recent) {
+          console.log(`[wellness] Seleccionado: ${recent.id}`);
           wellnessData = {
             date:           recent.id,
             sleepSecs:      recent.sleepSecs      || null,
