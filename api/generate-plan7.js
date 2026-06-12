@@ -1,270 +1,130 @@
 export const config = { api: { bodyParser: true } };
 
-async function callAI(prompt, cfg) {
-  const { model, provider, apiKey } = cfg;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 55000);
-  try {
-    let res, raw;
-    if (provider === 'google') {
-      res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        { method:'POST', headers:{'Content-Type':'application/json'}, signal: controller.signal,
-          body: JSON.stringify({ contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.7,responseMimeType:'application/json',maxOutputTokens:16000}}) }
-      );
-      if (res.status === 503 || res.status === 429) {
-      console.log(`Gemini ${res.status} — fallback para flash-lite`);
-      const fb = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`,
-        { method:'POST', headers:{'Content-Type':'application/json'}, signal: controller.signal,
-          body: JSON.stringify({ contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.7,responseMimeType:'application/json',maxOutputTokens:16000}}) }
-      );
-      if (!fb.ok) throw new Error(`Gemini fallback ${fb.status}`);
-      const fd = await fb.json();
-      raw = fd.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    } else if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
-      const d = await res.json();
-      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    } else {
-      const isGroq = provider === 'groq';
-      const endpoints = { groq:'https://api.groq.com/openai/v1/chat/completions', mistral:'https://api.mistral.ai/v1/chat/completions', cerebras:'https://api.cerebras.ai/v1/chat/completions' };
-      const body = { model, messages:[{role:'user',content:prompt}], temperature:0.7 };
-      if (isGroq) body.max_completion_tokens = 16000;
-      else { body.max_tokens = 16000; body.response_format = {type:'json_object'}; }
-      res = await fetch(endpoints[provider], { method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`}, signal:controller.signal, body:JSON.stringify(body) });
-      if (!res.ok) throw new Error(`${provider} ${res.status}`);
-      const d = await res.json();
-      raw = d.choices?.[0]?.message?.content || '';
-    }
-    const clean = raw.replace(/```json/g,'').replace(/```/g,'').trim();
-    return JSON.parse(clean);
-  } finally { clearTimeout(timer); }
-}
+import {
+  callAI, ZONES, sanitize, buildIntervals, calcTSS,
+  buildDescription, buildZWO, formatWellnessForPrompt, getFallbackTreino
+} from './workout-engine.js';
 
-const ZONES = {
-  z1_recovery:{min:50,max:60}, z2_endurance:{min:65,max:75}, z3_tempo:{min:76,max:87},
-  z4_sweetspot:{min:88,max:94}, z5_threshold:{min:95,max:105}, z6_overunder:{min:90,max:110},
-  z7_vo2max:{min:108,max:120}, z8_anaerobic:{min:121,max:150}, z9_sprint:{min:150,max:300}
-};
+// ─── Prompt parcial (dias 1-4 ou dias 5-7) ───────────────────────────────────
+function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, wellnessData = null) {
+  const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
 
-
-function zonePower(z) { const z2=ZONES[z]; return z2?rnd(z2.min,z2.max):60; }
-
-function buildWarmupSteps(total, tipo) {
-  const intense = ['Threshold','Over-Under','VO2 Max','Anaerobic','Sprint'].includes(tipo);
-  if (total<=5) return [{duracao:total,zona:'z2_endurance'}];
-  const s1=Math.round(total*0.35), s2=Math.round(total*0.35), s3=total-s1-s2;
-  return intense
-    ? [{duracao:s1,zona:'z1_recovery'},{duracao:s2,zona:'z2_endurance'},{duracao:s3,zona:'z3_tempo'}]
-    : [{duracao:s1,zona:'z1_recovery'},{duracao:s2,zona:'z2_endurance'},{duracao:s3,zona:'z2_endurance'}];
-}
-
-function sanitizePlan(day, targetDuration) {
-  const s = JSON.parse(JSON.stringify(day));
-  if (s.descanso) return s;
-
-  // Normalizar aquecimento
-  if (!Array.isArray(s.aquecimento) || s.aquecimento.length === 0) {
-    s.aquecimento = buildWarmupSteps(8, s.tipo);
-  }
-  s.aquecimento = s.aquecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
-  const wuTotal = s.aquecimento.reduce((sum, x) => sum + x.duracao, 0);
-  if (wuTotal > 12) {
-    const f = 12 / wuTotal;
-    s.aquecimento = s.aquecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * f)) }));
-  }
-
-  // Normalizar arrefecimento
-  if (!Array.isArray(s.arrefecimento) || s.arrefecimento.length === 0) {
-    s.arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
-  }
-  s.arrefecimento = s.arrefecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
-  if (s.arrefecimento.length === 0) s.arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
-
-  // Normalizar blocos — máx 20min
-  s.blocos = (s.blocos || [])
-    .filter(b => ZONES[b.zona])
-    .map(b => ({ zona: b.zona, duracao: Math.min(Math.max(b.duracao || 5, 1), 20), descanso: Math.min(Math.max(b.descanso || 0, 0), 3) }));
-
-  if (s.blocos.length === 0) s.blocos = [{ zona: 'z2_endurance', duracao: 10, descanso: 0 }];
-
-  // Calcular espaço disponível para blocos
-  const wuDur  = s.aquecimento.reduce((sum,x)=>sum+x.duracao,0);
-  const cdDur  = s.arrefecimento.reduce((sum,x)=>sum+x.duracao,0);
-  const budget = targetDuration - wuDur - cdDur;
-
-  if (budget > 0) {
-    const blocoRef        = s.blocos[0];
-    const duracaoPorBloco = blocoRef.duracao + (blocoRef.descanso || 0);
-    let numBlocos = duracaoPorBloco > 0 ? Math.max(1, Math.floor(budget / duracaoPorBloco)) : 1;
-
-    const zonaRef = blocoRef.zona;
-    const descRef = blocoRef.descanso || 0;
-    const durRef  = Math.min(blocoRef.duracao, 20);
-
-    s.blocos = Array.from({ length: numBlocos }, (_, i) => ({
-      zona: zonaRef, duracao: durRef,
-      descanso: i < numBlocos - 1 ? descRef : 0
-    }));
-
-    // Ajuste fino
-    let remaining = budget - s.blocos.reduce((sum,b)=>sum+b.duracao+b.descanso,0);
-    for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
-      const b = s.blocos[i];
-      const canAdd = remaining > 0 ? Math.min(remaining, 20 - b.duracao) : Math.max(remaining, 1 - b.duracao);
-      b.duracao += canAdd; remaining -= canAdd;
-    }
-    // Ajuste no arrefecimento se necessário
-    remaining = targetDuration - wuDur - s.blocos.reduce((sum,b)=>sum+b.duracao+b.descanso,0) - cdDur;
-    if (remaining !== 0 && s.arrefecimento.length > 0) {
-      s.arrefecimento[s.arrefecimento.length-1].duracao = Math.max(1, s.arrefecimento[s.arrefecimento.length-1].duracao + remaining);
-    }
-  } else {
-    s.blocos = [{ zona: s.blocos[0].zona, duracao: Math.max(1, targetDuration - wuDur - cdDur), descanso: 0 }];
-  }
-
-  // Calcular total
-  const calcT = (w) => w.aquecimento.reduce((s,x)=>s+x.duracao,0)
-    + w.blocos.reduce((s,b)=>s+b.duracao+(b.descanso||0),0)
-    + w.arrefecimento.reduce((s,x)=>s+x.duracao,0);
-
-  s.duracao_total = calcT(s);
-  return s;
-}
-
-function buildIntervals(workout, ftp) {
-  const intervals = [];
-  const warmup = Array.isArray(workout.aquecimento) ? workout.aquecimento : buildWarmupSteps(workout.aquecimento||8, workout.tipo);
-  warmup.forEach((s,i) => {
-    const p = zonePower(s.zona);
-    intervals.push({tipo:'warmup',duracao:s.duracao,ftp:p,power:Math.round(ftp*p/100),step:i+1});
-  });
-  workout.blocos.forEach(b => {
-    const p = zonePower(b.zona);
-    intervals.push({tipo:'work',duracao:b.duracao,ftp:p,power:Math.round(ftp*p/100),zona:b.zona});
-    if (b.descanso>0) intervals.push({tipo:'recovery',duracao:b.descanso,ftp:55,power:Math.round(ftp*0.55)});
-  });
-  const cool = Array.isArray(workout.arrefecimento) ? workout.arrefecimento : [{duracao:workout.arrefecimento||5,zona:'z1_recovery'}];
-  cool.forEach((s,i) => {
-    const p = zonePower(s.zona);
-    intervals.push({tipo:'cooldown',duracao:s.duracao,ftp:p,power:Math.round(ftp*p/100),step:i+1});
-  });
-  return intervals;
-}
-
-function calcTSS(intervals) {
-  return Math.round(intervals.reduce((s,i) => s+(i.duracao/60)*Math.pow(i.ftp/100,2)*100, 0));
-}
-
-function buildDescription(workout, intervals) {
-  const wu = intervals.filter(i=>i.tipo==='warmup');
-  const wk = intervals.filter(i=>i.tipo==='work');
-  const cd = intervals.filter(i=>i.tipo==='cooldown');
-  const desc0 = workout.blocos[0]?.descanso;
-  let d = '';
-  if (wu.length===1) d+=`<strong>Aquecimento:</strong> ${wu[0].duracao}min @ ${wu[0].ftp}% FTP<br>`;
-  else if (wu.length>1) d+=`<strong>Aquecimento:</strong> ${wu.map(s=>`${s.duracao}min @ ${s.ftp}%`).join(' → ')}<br>`;
-  if (wk.length===1) d+=`<strong>Principal:</strong> ${wk[0].duracao}min @ ${wk[0].ftp}% FTP<br>`;
-  else if (desc0>0) d+=`<strong>Principal:</strong> ${wk.length}x (${wk[0].duracao}min @ ${wk[0].ftp}% + ${desc0}min descanso)<br>`;
-  else d+=`<strong>Principal:</strong> ${wk.length}x ${wk[0].duracao}min @ ${wk[0].ftp}%<br>`;
-  if (cd.length===1) d+=`<strong>Retorno:</strong> ${cd[0].duracao}min @ ${cd[0].ftp}% FTP`;
-  else if (cd.length>1) d+=`<strong>Retorno:</strong> ${cd.map(s=>`${s.duracao}min @ ${s.ftp}%`).join(' → ')}`;
-  return d;
-}
-
-function buildZWO(workout, intervals, ftp, dayNum) {
-  const name = `${dayNum}_7_${workout.tipo.replace(/\s+/g,'_')}_FTP${ftp}W`;
-  const steps = intervals.map(i => {
-    const lo = Math.round(ftp * (i.ftp - 3) / 100 * 100) / 100;
-    const hi = Math.round(ftp * (i.ftp + 3) / 100 * 100) / 100;
-    const dur = i.duracao * 60;
-    return `  <SteadyState Duration="${dur}" Power="${(i.ftp/100).toFixed(2)}" PowerLow="${lo}" PowerHigh="${hi}"/>`;
-  }).join('\n');
-  return `<?xml version="1.0" encoding="utf-8"?>
-<workout_file>
-  <author>Treino App</author>
-  <name>${name}</name>
-  <description>Dia ${dayNum}/7 - ${workout.tipo}</description>
-  <sportType>bike</sportType>
-  <tags/>
-  <workout>
-${steps}
-  </workout>
-</workout_file>`;
-}
-
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin','*');
-  res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers','Content-Type');
-  if (req.method==='OPTIONS') return res.status(200).end();
-  if (req.method!=='POST') return res.status(405).json({error:'Método não permitido'});
-
-  const { athleteData, recentWorkouts=[], duration=60, model='gemini-2.5-flash', provider='google' } = req.body;
-  const ftp = athleteData?.ftp;
-  if (!ftp||ftp<100||ftp>500) return res.status(400).json({error:'FTP inválido.'});
-
-  const apiKey = {google:process.env.GOOGLE_API_KEY, groq:process.env.GROQ_API_KEY, mistral:process.env.MISTRAL_API_KEY, cerebras:process.env.CEREBRAS_API_KEY}[provider];
-  if (!apiKey) return res.status(500).json({error:`API Key para ${provider} não configurada.`});
-
-  const tsb = Math.round((athleteData.ctl||0)-(athleteData.atl||0));
-  const today = new Date();
-  const days = Array.from({length:7},(_,i)=>{
-    const d = new Date(today); d.setDate(today.getDate()+i);
-    return d.toLocaleDateString('pt-PT',{weekday:'long',day:'2-digit',month:'2-digit'});
-  });
-
-  const recentText = recentWorkouts.slice(0,5).map(w => {
-    const IF = w.icu_intensity?w.icu_intensity.toFixed(2):null;
-    const zona = !IF?'':IF>=0.95?'[threshold+]':IF>=0.88?'[sweet spot]':IF>=0.76?'[tempo]':IF>=0.65?'[endurance]':'[recovery]';
-    return `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ${Math.round((w.moving_time||0)/60)}min, TSS ${Math.round(w.icu_training_load||0)}${IF?`, IF ${IF} ${zona}`:''}`;
+  const recentText = recentWorkouts.slice(0, 5).map(w => {
+    const mins = Math.round((w.moving_time || 0) / 60);
+    const tss  = Math.round(w.icu_training_load || 0);
+    const IF   = w.icu_intensity ? w.icu_intensity.toFixed(2) : null;
+    const zona = !IF ? '' : IF >= 0.95 ? ' [threshold+]' : IF >= 0.88 ? ' [sweet spot]' : IF >= 0.76 ? ' [tempo]' : IF >= 0.65 ? ' [endurance]' : ' [recovery]';
+    return `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ${mins}min, TSS ${tss}${IF ? `, IF ${IF}${zona}` : ''}`;
   }).join('\n') || '- Sem dados';
 
-  const atletaInfo = `FTP: ${ftp}W | CTL: ${Math.round(athleteData.ctl||0)} | ATL: ${Math.round(athleteData.atl||0)} | TSB: ${tsb}${tsb<-10?' (FATIGADO)':tsb>10?' (RECUPERADO)':''}
-Duração: ${duration}min | Zonas: z1_recovery(50-60%), z2_endurance(65-75%), z3_tempo(76-87%), z4_sweetspot(88-94%), z5_threshold(95-105%), z7_vo2max(108-120%)
-Treinos recentes:\n${recentText}`;
+  const diasLabels = diasNums.map(n => `Dia ${n}: ${days[n - 1]}`).join('\n');
 
-  function buildPrompt(diasNums, diasLabels, contextoDias='') {
-    return `Treinador XCO. Plano parcial de treino — gera EXACTAMENTE os dias indicados.
-${atletaInfo}
-${contextoDias}
-DIAS A GERAR: ${diasNums.map((n,i)=>`Dia ${n}: ${diasLabels[n-1]}`).join(', ')}
-Regras: varia tipos, não repitas consecutivos, mínimo 1 descanso no total dos 7 dias, duração=${duration}min.
-JSON: {"plano":[{"dia":${diasNums[0]},"tipo":"Recovery","descanso":false,"justificacao":"...","aquecimento":[{"duracao":3,"zona":"z1_recovery"},{"duracao":2,"zona":"z2_endurance"}],"arrefecimento":[{"duracao":5,"zona":"z1_recovery"}],"duracao_total":${duration},"blocos":[{"duracao":${duration-10},"zona":"z1_recovery","descanso":0}]}]}`;
-  }
+  return `Treinador XCO. Cria plano parcial de treino para os dias indicados.
+
+ATLETA: FTP ${athleteData.ftp}W | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO — começa suave)' : tsb > 10 ? ' (RECUPERADO — pode qualidade)' : ''}
+DURAÇÃO: ${duration}min (excepto dias de descanso)
+TREINOS RECENTES:\n${recentText}${formatWellnessForPrompt(wellnessData)}
+
+DIAS A GERAR:
+${diasLabels}
+
+REGRAS:
+1. Varia os tipos — não repitas consecutivamente
+2. Inclui pelo menos 1 dia de descanso no total dos 7 dias
+3. Duração = EXACTAMENTE ${duration}min por dia de treino
+4. Cada bloco ≤ 20min, descanso ≤ 3min
+5. Aquecimento e arrefecimento como arrays [{duracao, zona}]
+6. Zonas: z1_recovery(50-60%), z2_endurance(65-75%), z3_tempo(76-87%), z4_sweetspot(88-94%), z5_threshold(95-105%), z7_vo2max(108-120%), z8_anaerobic(121-150%)
+
+RESPONDE APENAS JSON:
+{
+  "plano": [
+    {
+      "dia": ${diasNums[0]},
+      "tipo": "Recovery",
+      "descanso": false,
+      "justificacao": "...",
+      "aquecimento": [{"duracao": 3, "zona": "z1_recovery"}, {"duracao": 2, "zona": "z2_endurance"}],
+      "blocos": [{"duracao": 50, "zona": "z1_recovery", "descanso": 0}],
+      "arrefecimento": [{"duracao": 5, "zona": "z1_recovery"}],
+      "duracao_total": ${duration}
+    },
+    {
+      "dia": ${diasNums[1] || diasNums[0] + 1},
+      "tipo": "Descanso",
+      "descanso": true,
+      "justificacao": "Recuperação completa.",
+      "aquecimento": [], "blocos": [], "arrefecimento": [], "duracao_total": 0
+    }
+  ]
+}`;
+}
+
+// ─── Handler ──────────────────────────────────────────────────────────────────
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST')   return res.status(405).json({ error: 'Método não permitido' });
+
+  const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null } = req.body || {};
+  const ftp    = athleteData?.ftp;
+  const apiKey = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, mistral: process.env.MISTRAL_API_KEY, cerebras: process.env.CEREBRAS_API_KEY }[provider];
+
+  if (!ftp || ftp < 100 || ftp > 500) return res.status(400).json({ error: 'FTP inválido.' });
+  if (!apiKey) return res.status(500).json({ error: `API Key para ${provider} não configurada.` });
+
+  const aiConfig = { model, provider, apiKey, maxTokens: 8192 };
+  const today    = new Date();
+  const days     = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today); d.setDate(today.getDate() + i);
+    return d.toLocaleDateString('pt-PT', { weekday: 'long', day: '2-digit', month: '2-digit' });
+  });
 
   try {
     // 2 chamadas paralelas: dias 1-4 e dias 5-7
     const [r1, r2] = await Promise.all([
-      callAI(buildPrompt([1,2,3,4], days), {model, provider, apiKey}),
-      callAI(buildPrompt([5,6,7], days), {model, provider, apiKey})
+      callAI(buildPromptDias([1,2,3,4], days, athleteData, recentWorkouts, duration, wellnessData), aiConfig),
+      callAI(buildPromptDias([5,6,7],   days, athleteData, recentWorkouts, duration, wellnessData), aiConfig)
     ]);
 
-    const planoRaw = [...(r1.plano||[]), ...(r2.plano||[])].sort((a,b)=>a.dia-b.dia);
+    const planoRaw = [...(r1.plano || []), ...(r2.plano || [])].sort((a, b) => a.dia - b.dia);
 
     const result = planoRaw.map(day => {
-      if (day.descanso) return { dia: day.dia, tipo: 'Descanso', descanso: true, justificacao: day.justificacao };
-      const sanitized = sanitizePlan(day, duration);
-      const intervals = buildIntervals(sanitized, ftp);
-      const total     = intervals.reduce((s,i)=>s+i.duracao,0);
+      // Dia de descanso
+      if (day.descanso) {
+        return { dia: day.dia, tipo: 'Descanso', descanso: true, justificacao: day.justificacao || '' };
+      }
+
+      // Sanitizar e construir
+      const sanitized  = sanitize(day, duration);
+      const intervals  = buildIntervals(sanitized, ftp);
+      const total      = intervals.reduce((s, i) => s + i.duracao, 0);
+      const tss        = calcTSS(intervals);
+      const avgPow     = Math.round(intervals.reduce((s, i) => s + i.power * i.duracao, 0) / total);
+      const avgInt     = Math.round(intervals.reduce((s, i) => s + i.ftp   * i.duracao, 0) / total);
+      const zwoContent = buildZWO(sanitized, intervals, ftp, day.dia);
+
       return {
-        dia:         day.dia,
-        tipo:        sanitized.tipo,
-        descanso:    false,
-        justificacao:day.justificacao,
-        description: buildDescription(sanitized, intervals),
-        duration:    total,
-        power:       Math.round(intervals.reduce((s,i)=>s+i.power*i.duracao,0)/total),
-        tss:         calcTSS(intervals),
-        intensity:   Math.round(intervals.reduce((s,i)=>s+i.ftp*i.duracao,0)/total),
-        rawIntervals:intervals,
-        zwoContent:  buildZWO(sanitized, intervals, ftp, day.dia),
-        zwoName:     `${day.dia}_7_${sanitized.tipo.replace(/\s+/g,'_')}_FTP${ftp}W.zwo`
+        dia:          day.dia,
+        tipo:         sanitized.tipo,
+        descanso:     false,
+        justificacao: day.justificacao || '',
+        description:  buildDescription(sanitized, intervals),
+        duration:     total,
+        power:        avgPow,
+        tss,
+        intensity:    avgInt,
+        rawIntervals: intervals,
+        zwoContent,
+        zwoName:      `${day.dia}_7_${sanitized.tipo.replace(/\s+/g, '_')}_FTP${ftp}W.zwo`
       };
     });
 
     return res.status(200).json({ plano: result, days });
-  } catch(err) {
+
+  } catch (err) {
     console.error('generate-plan7:', err.message);
     return res.status(500).json({ error: err.message });
   }
