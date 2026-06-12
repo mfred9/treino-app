@@ -54,6 +54,11 @@ export async function callAI(prompt, cfg, tentativa = 0) {
       // Groq usa max_completion_tokens; outros usam max_tokens + response_format json
       if (provider === 'groq') {
         body.max_completion_tokens = maxTokens;
+        // Groq tem limite de ~6000 tokens de input — truncar prompt se necessário
+        if (prompt.length > 18000) {
+          body.messages[0].content = prompt.slice(0, 18000) + '\n[prompt truncado para caber no limite]';
+          console.log(`[callAI] Groq: prompt truncado de ${prompt.length} para 18000 chars`);
+        }
       } else {
         body.max_tokens = maxTokens;
         body.response_format = { type: 'json_object' };
@@ -126,18 +131,50 @@ export function buildDefaultWarmupSteps(totalMin, tipo) {
 
 // ─── Validação ────────────────────────────────────────────────────────────────
 export function validateWorkout(w) {
-  if (!w || typeof w.tipo !== 'string') return false;
-  if (typeof w.duracao_total !== 'number') return false;
-  if (typeof w.aquecimento !== 'number' && !Array.isArray(w.aquecimento)) return false;
-  if (typeof w.arrefecimento !== 'number' && !Array.isArray(w.arrefecimento)) return false;
-  if (!Array.isArray(w.blocos) || w.blocos.length === 0) return false;
+  if (!w || typeof w !== 'object') {
+    console.log(`[validate] FALHOU: não é objecto`);
+    return false;
+  }
+  if (typeof w.tipo !== 'string') {
+    console.log(`[validate] FALHOU tipo: ${JSON.stringify(w.tipo)}`);
+    return false;
+  }
+  if (typeof w.duracao_total !== 'number') {
+    console.log(`[validate] FALHOU duracao_total (${w.tipo}): ${JSON.stringify(w.duracao_total)}`);
+    return false;
+  }
+  if (typeof w.aquecimento !== 'number' && !Array.isArray(w.aquecimento)) {
+    console.log(`[validate] FALHOU aquecimento (${w.tipo}): ${JSON.stringify(w.aquecimento)?.slice(0,100)}`);
+    return false;
+  }
+  if (typeof w.arrefecimento !== 'number' && !Array.isArray(w.arrefecimento)) {
+    console.log(`[validate] FALHOU arrefecimento (${w.tipo}): ${JSON.stringify(w.arrefecimento)?.slice(0,100)}`);
+    return false;
+  }
+  if (!Array.isArray(w.blocos) || w.blocos.length === 0) {
+    console.log(`[validate] FALHOU blocos (${w.tipo}): ${JSON.stringify(w.blocos)?.slice(0,100)}`);
+    return false;
+  }
   for (const b of w.blocos) {
-    if (typeof b.duracao !== 'number') return false;
-    if (!ZONES[b.zona]) return false;
+    if (typeof b.duracao !== 'number') {
+      console.log(`[validate] FALHOU bloco.duracao (${w.tipo}): ${JSON.stringify(b)}`);
+      return false;
+    }
+    if (!ZONES[b.zona]) {
+      console.log(`[validate] FALHOU bloco.zona (${w.tipo}): "${b.zona}" — válidas: ${Object.keys(ZONES).join(', ')}`);
+      return false;
+    }
   }
   if (Array.isArray(w.aquecimento)) {
     for (const s of w.aquecimento) {
-      if (typeof s.duracao !== 'number' || !ZONES[s.zona]) return false;
+      if (typeof s.duracao !== 'number') {
+        console.log(`[validate] FALHOU aquecimento.duracao (${w.tipo}): ${JSON.stringify(s)}`);
+        return false;
+      }
+      if (!ZONES[s.zona]) {
+        console.log(`[validate] FALHOU aquecimento.zona (${w.tipo}): "${s.zona}"`);
+        return false;
+      }
     }
   }
   return true;
@@ -161,14 +198,15 @@ export function sanitize(w, targetDuration) {
     s.aquecimento = buildDefaultWarmupSteps(Math.min(Math.max(s.aquecimento || 8, 5), 12), s.tipo);
   }
 
-  // 2. Normalizar arrefecimento
+  // 2. Normalizar arrefecimento — máx 5min total
   if (Array.isArray(s.arrefecimento)) {
     s.arrefecimento = s.arrefecimento.filter(x => ZONES[x.zona] && x.duracao >= 1);
     if (s.arrefecimento.length === 0) s.arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
     const total = s.arrefecimento.reduce((sum, x) => sum + x.duracao, 0);
     if (total < 3) s.arrefecimento[s.arrefecimento.length - 1].duracao += (3 - total);
-    if (total > 8) {
-      const f = 8 / total;
+    if (total > 5) {
+      // Reduzir proporcionalmente ao máximo de 5min
+      const f = 5 / total;
       s.arrefecimento = s.arrefecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * f)) }));
     }
   } else {
