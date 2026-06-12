@@ -347,6 +347,14 @@ function updateStatsUI() {
   if (wellnessRow) {
     const anyWellness = (w && (w.sleepSecs || w.sleepScore || w.hrv || w.restingHR || w.spO2)) || weightVal;
     if (wellnessRow) wellnessRow.style.display = anyWellness ? '' : 'none';
+    // Data dos dados de wellness
+    const dateEl = document.getElementById('wellness-date');
+    if (dateEl && w && w.date) {
+      const d = new Date(w.date);
+      dateEl.textContent = d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    } else if (dateEl) {
+      dateEl.textContent = '';
+    }
     // também mostrar os well-blocks
     document.querySelectorAll('.well-block').forEach(el => el.style.display = '');
   }
