@@ -2,7 +2,8 @@ export const config = { api: { bodyParser: true } };
 
 import {
   callAI, ZONES, sanitize, buildIntervals, calcTSS,
-  buildDescription, buildZWO, formatWellnessForPrompt, getFallbackTreino
+  buildDescription, buildZWO, formatWellnessForPrompt,
+  getFallbackTreino, normalizeWorkout, validateWorkout
 } from './workout-engine.js';
 
 // ─── Prompt parcial (dias 1-4 ou dias 5-7) ───────────────────────────────────
@@ -98,7 +99,8 @@ export default async function handler(req, res) {
       }
 
       // Sanitizar e construir
-      const sanitized  = sanitize(day, duration);
+      const normalized = normalizeWorkout(day);
+      const sanitized  = sanitize(normalized || day, duration);
       const intervals  = buildIntervals(sanitized, ftp);
       const total      = intervals.reduce((s, i) => s + i.duracao, 0);
       const tss        = calcTSS(intervals);

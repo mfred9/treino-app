@@ -3,7 +3,7 @@ export const config = { api: { bodyParser: true } };
 import {
   callAI, ZONES, sanitize, buildIntervals, calcTSS,
   buildDescription, buildZWO, toFrontend,
-  formatWellnessForPrompt, validateWorkout, getFallbackTreino
+  formatWellnessForPrompt, validateWorkout, normalizeWorkout, getFallbackTreino
 } from './workout-engine.js';
 
 // ─── Personalidades dos treinos (prompt) ──────────────────────────────────────
@@ -160,7 +160,9 @@ async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConf
     const parsed   = await callAI(prompt, aiConfig);
     const treinos  = parsed.treinos || [];
     return tipos.map(tipo => {
-      const found = treinos.filter(validateWorkout).find(w => w.tipo === tipo);
+      const raw   = treinos.find(w => w.tipo === tipo);
+      const norm  = raw ? normalizeWorkout(raw) : null;
+      const found = norm && validateWorkout(norm) ? norm : null;
       if (found) return sanitize(found, duration);
       console.log(`Fallback individual: ${tipo}`);
       const w = sanitize(getFallbackTreino(tipo, duration), duration);
@@ -225,11 +227,11 @@ export default async function handler(req, res) {
     ['VO2 Max', 'Anaerobic', 'Sprint']
   ];
 
-  const [g1, g2] = await Promise.all([
-    processGrupo(grupos[0], athleteData, recentWorkouts, duration, aiConfig, wellnessData),
-    processGrupo(grupos[1], athleteData, recentWorkouts, duration, aiConfig, wellnessData)
-  ]);
-  await new Promise(r => setTimeout(r, 2000));
+  // Sequencial com pausa — evita ultrapassar o RPM do Gemini
+  const g1 = await processGrupo(grupos[0], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
+  await new Promise(r => setTimeout(r, 3000));
+  const g2 = await processGrupo(grupos[1], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
+  await new Promise(r => setTimeout(r, 3000));
   const [g3, analise] = await Promise.all([
     processGrupo(grupos[2], athleteData, recentWorkouts, duration, aiConfig, wellnessData),
     processAnalise(athleteData, recentWorkouts, grupos.flat(), aiConfig, wellnessData)

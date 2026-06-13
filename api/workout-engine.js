@@ -129,6 +129,71 @@ export function buildDefaultWarmupSteps(totalMin, tipo) {
     : [{ duracao: s1, zona: 'z1_recovery' }, { duracao: s2, zona: 'z2_endurance' }, { duracao: s3, zona: 'z2_endurance' }];
 }
 
+// ─── Mapeamento de zonas alternativas devolvidas pela IA ─────────────────────
+const ZONE_ALIASES = {
+  // Nomes alternativos que a IA usa frequentemente
+  'z1':            'z1_recovery',
+  'z2':            'z2_endurance',
+  'z3':            'z3_tempo',
+  'z4':            'z4_sweetspot',
+  'z4_threshold':  'z4_sweetspot',   // IA confunde z4 com threshold
+  'z5':            'z5_threshold',
+  'z5_sweetspot':  'z4_sweetspot',
+  'z6':            'z6_overunder',
+  'z7':            'z7_vo2max',
+  'z8':            'z8_anaerobic',
+  'z9':            'z9_sprint',
+  'recovery':      'z1_recovery',
+  'endurance':     'z2_endurance',
+  'tempo':         'z3_tempo',
+  'sweet_spot':    'z4_sweetspot',
+  'sweetspot':     'z4_sweetspot',
+  'threshold':     'z5_threshold',
+  'over_under':    'z6_overunder',
+  'overunder':     'z6_overunder',
+  'over_under_pair': 'z6_overunder',
+  'vo2max':        'z7_vo2max',
+  'vo2_max':       'z7_vo2max',
+  'anaerobic':     'z8_anaerobic',
+  'sprint':        'z9_sprint',
+  'zone1':         'z1_recovery',
+  'zone2':         'z2_endurance',
+  'zone3':         'z3_tempo',
+  'zone4':         'z4_sweetspot',
+  'zone5':         'z5_threshold',
+  'zone6':         'z6_overunder',
+  'zone7':         'z7_vo2max',
+  'zone8':         'z8_anaerobic',
+  'zone9':         'z9_sprint',
+};
+
+export function normalizeZona(zona) {
+  if (!zona) return 'z2_endurance';
+  if (ZONES[zona]) return zona;
+  const lower = String(zona).toLowerCase().replace(/\s+/g,'_');
+  return ZONE_ALIASES[lower] || ZONE_ALIASES[zona] || 'z2_endurance';
+}
+
+// ─── Normalizar estrutura completa devolvida pela IA ─────────────────────────
+export function normalizeWorkout(w) {
+  if (!w || typeof w !== 'object') return null;
+  const n = { ...w };
+
+  // Normalizar zonas no aquecimento
+  if (Array.isArray(n.aquecimento)) {
+    n.aquecimento = n.aquecimento.map(s => ({ ...s, zona: normalizeZona(s.zona) }));
+  }
+  // Normalizar zonas no arrefecimento
+  if (Array.isArray(n.arrefecimento)) {
+    n.arrefecimento = n.arrefecimento.map(s => ({ ...s, zona: normalizeZona(s.zona) }));
+  }
+  // Normalizar zonas nos blocos
+  if (Array.isArray(n.blocos)) {
+    n.blocos = n.blocos.map(b => ({ ...b, zona: normalizeZona(b.zona) }));
+  }
+  return n;
+}
+
 // ─── Validação ────────────────────────────────────────────────────────────────
 export function validateWorkout(w) {
   if (!w || typeof w !== 'object') {
