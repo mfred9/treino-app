@@ -2,6 +2,82 @@
 // WORKOUT ENGINE — ficheiro partilhado entre generate-recommendations e generate-plan7
 // ═══════════════════════════════════════════════════════════════════════════════
 
+function repairJSON(raw) {
+  if (!raw || !raw.trim()) throw new Error('Resposta vazia da IA');
+  let s = raw.replace(/```json/g, '').replace(/```/g, '').trim();
+
+  // 1. Tentar parse directo
+  try { return JSON.parse(s); } catch(_) {}
+
+  // 2. Reparar chaves sem aspas: { key: "value" } → { "key": "value" }
+  let repaired = s.replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g, '$1"$2"$3');
+  try { return JSON.parse(repaired); } catch(_) {}
+
+  // 3. JSON truncado — fechar estruturas abertas progressivamente
+  let attempt = repaired;
+  for (let cut = 0; cut <= 5; cut++) {
+    let t = attempt;
+    if (cut > 0) {
+      const lines = t.split('\n');
+      t = lines.slice(0, lines.length - cut).join('\n');
+    }
+    t = t.replace(/[,:\s]+$/, '');
+
+    // Se termina numa string que parece ser uma CHAVE de propriedade incompleta
+    // (i.e. número de aspas ímpar e a string não está seguida de ':'),
+    // remover esse fragmento de chave + a abertura que o precede ('{' ou ',')
+    const quotesBefore = (t.match(/(?<!\\)"/g) || []).length;
+    if (quotesBefore % 2 !== 0) {
+      // Remove a última string incompleta (chave sem valor) e o separador anterior
+      t = t.replace(/[,{]\s*"[^"]*$/, m => m[0] === '{' ? '{' : '');
+      t = t.replace(/,\s*$/, '');
+    }
+
+    // Caso B: termina numa string COMPLETA que é uma chave sem ':' depois
+    // (ex: ..., "descanso") — remover essa chave + separador anterior
+    const keyNoValue = t.match(/,\s*"[^"]*"$/);
+    if (keyNoValue) {
+      t = t.slice(0, t.length - keyNoValue[0].length);
+    }
+
+    // Fechar estruturas respeitando a ordem real de abertura (stack-based)
+    const stack = [];
+    let inString = false, escape = false;
+    for (const ch of t) {
+      if (escape) { escape = false; continue; }
+      if (ch === '\\') { escape = true; continue; }
+      if (ch === '"') { inString = !inString; continue; }
+      if (inString) continue;
+      if (ch === '{' || ch === '[') stack.push(ch);
+      else if (ch === '}') { if (stack[stack.length-1] === '{') stack.pop(); }
+      else if (ch === ']') { if (stack[stack.length-1] === '[') stack.pop(); }
+    }
+    // Fechar do topo para a base
+    for (let i = stack.length - 1; i >= 0; i--) {
+      t += stack[i] === '{' ? '}' : ']';
+    }
+    try { return JSON.parse(t); } catch(_) {}
+  }
+
+  // 4. Tentar extrair JSON parcial válido do início
+  const jsonMatch = s.match(/\{[\s\S]*/);
+  if (jsonMatch) {
+    let partial = jsonMatch[0];
+    partial = partial.replace(/[,:\s]+$/, '');
+    const quotes = (partial.match(/(?<!\\)"/g) || []).length;
+    if (quotes % 2 !== 0) partial += '"';
+    const opens  = (partial.match(/\{/g) || []).length;
+    const closes = (partial.match(/\}/g) || []).length;
+    const aOpens = (partial.match(/\[/g) || []).length;
+    const aClose = (partial.match(/\]/g) || []).length;
+    for (let i = 0; i < aOpens - aClose; i++) partial += ']';
+    for (let i = 0; i < opens - closes;  i++) partial += '}';
+    try { return JSON.parse(partial); } catch(_) {}
+  }
+
+  throw new Error(`JSON inválido da IA: ${s.slice(0, 100)}`);
+}
+
 // ─── Chamada IA — retry + fallback para todos os providers ────────────────────
 export async function callAI(prompt, cfg, tentativa = 0) {
   const { model, provider, apiKey, maxTokens = 8192 } = cfg;
@@ -84,7 +160,7 @@ export async function callAI(prompt, cfg, tentativa = 0) {
     }
 
     const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
-    return JSON.parse(clean);
+    return repairJSON(clean);
 
   } finally {
     clearTimeout(timer);
@@ -298,7 +374,7 @@ export function sanitize(w, targetDuration) {
     // Aquecimento+arrefecimento já excedem o target — reduzir proporcionalmente
     const scale = (targetDuration - 2) / (wuDur + cdDur);
     s.aquecimento   = s.aquecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * scale)) }));
-    s.arrefecimento = [{ duracao: Math.max(1, Math.round(cdDur * scale)), zona: 'z1_recovery' }];
+    s.arrefecimento = [{ duracao: Math.min(5, Math.max(1, Math.round(cdDur * scale))), zona: 'z1_recovery' }];
     s.blocos = [{ zona: rawBlocos[0].zona, duracao: Math.max(1, targetDuration - s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) - s.arrefecimento[0].duracao), descanso: 0 }];
   } else {
     // 5. Calcular número exacto de blocos que cabem no budget
@@ -326,13 +402,34 @@ export function sanitize(w, targetDuration) {
       remaining -= canAdd;
     }
 
-    // 7. Ajuste final no arrefecimento se ainda sobrar/faltar
+    // 7. Ajuste final — minutos restantes vão para os blocos, NUNCA para o arrefecimento
+    //    (arrefecimento já está fixado em <=5min desde o passo 2)
     remaining = targetDuration - wuDur
       - s.blocos.reduce((sum, b) => sum + b.duracao + b.descanso, 0)
       - s.arrefecimento.reduce((sum, x) => sum + x.duracao, 0);
-    if (remaining !== 0 && s.arrefecimento.length > 0) {
-      s.arrefecimento[s.arrefecimento.length - 1].duracao = Math.max(1,
-        s.arrefecimento[s.arrefecimento.length - 1].duracao + remaining);
+
+    if (remaining > 0) {
+      // Distribuir o excesso pelos blocos existentes (até 20min cada)
+      for (let i = 0; i < s.blocos.length && remaining > 0; i++) {
+        const b = s.blocos[i];
+        const canAdd = Math.min(remaining, 20 - b.duracao);
+        b.duracao += canAdd;
+        remaining -= canAdd;
+      }
+      // Se ainda sobrar, adicionar blocos extra do mesmo tipo (até esgotar)
+      while (remaining > 0) {
+        const dur = Math.min(remaining, 20);
+        s.blocos.push({ zona: s.blocos[0].zona, duracao: dur, descanso: 0 });
+        remaining -= dur;
+      }
+    } else if (remaining < 0) {
+      // Faltam minutos — reduzir o último bloco (nunca abaixo de 1min)
+      for (let i = s.blocos.length - 1; i >= 0 && remaining < 0; i--) {
+        const b = s.blocos[i];
+        const canRemove = Math.min(-remaining, b.duracao - 1);
+        b.duracao -= canRemove;
+        remaining += canRemove;
+      }
     }
   }
 
