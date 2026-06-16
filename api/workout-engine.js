@@ -391,15 +391,41 @@ export function sanitize(w, targetDuration) {
       descanso: i < numBlocos - 1 ? descRef : 0  // último bloco sem descanso
     }));
 
-    // 6. Ajuste fino — distribuir minutos restantes
+    // 6. Ajuste fino — distribuir minutos restantes de forma EQUILIBRADA
     let remaining = budget - s.blocos.reduce((sum, b) => sum + b.duracao + b.descanso, 0);
-    for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
-      const b = s.blocos[i];
-      const canAdd = remaining > 0
-        ? Math.min(remaining, 20 - b.duracao)
-        : Math.max(remaining, 1 - b.duracao);
-      b.duracao += canAdd;
-      remaining -= canAdd;
+
+    if (remaining > 0 && s.blocos.length > 1) {
+      // Distribuir 1min de cada vez por todos os blocos com espaço (mais uniforme)
+      let guard = 0;
+      while (remaining > 0 && guard < 500) {
+        let added = false;
+        for (let i = 0; i < s.blocos.length && remaining > 0; i++) {
+          if (s.blocos[i].duracao < 20) {
+            s.blocos[i].duracao += 1;
+            remaining -= 1;
+            added = true;
+          }
+        }
+        guard++;
+        if (!added) break; // todos os blocos já estão a 20min
+      }
+      // Se ainda sobrar (todos os blocos a 20min), adicionar ao primeiro disponível
+      for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
+        const b = s.blocos[i];
+        const canAdd = Math.min(remaining, 20 - b.duracao);
+        b.duracao += canAdd;
+        remaining -= canAdd;
+      }
+    } else {
+      // Resto negativo ou só 1 bloco — comportamento anterior
+      for (let i = 0; i < s.blocos.length && remaining !== 0; i++) {
+        const b = s.blocos[i];
+        const canAdd = remaining > 0
+          ? Math.min(remaining, 20 - b.duracao)
+          : Math.max(remaining, 1 - b.duracao);
+        b.duracao += canAdd;
+        remaining -= canAdd;
+      }
     }
 
     // 7. Ajuste final — minutos restantes vão para os blocos, NUNCA para o arrefecimento
@@ -489,12 +515,18 @@ export function buildDescription(workout, intervals) {
     d += `<strong>Aquecimento:</strong> ${wu.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' → ')} FTP<br>`;
   }
 
+  // Verificar se todos os blocos work têm a mesma duração (repetição uniforme)
+  const allSameDuration = work.length > 0 && work.every(w => w.duracao === work[0].duracao);
+
   if (work.length === 1) {
     d += `<strong>Principal:</strong> ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
-  } else if (desc0 && desc0 > 0) {
+  } else if (allSameDuration && desc0 && desc0 > 0) {
     d += `<strong>Principal:</strong> ${work.length}x (${work[0].duracao}min @ ${work[0].ftp}% FTP + ${desc0}min descanso)<br>`;
-  } else {
+  } else if (allSameDuration) {
     d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
+  } else {
+    // Blocos com durações diferentes — listar cada um
+    d += `<strong>Principal:</strong> ${work.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' + ')} FTP<br>`;
   }
 
   if (cd.length === 1) {

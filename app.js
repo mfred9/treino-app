@@ -686,41 +686,32 @@ async function downloadZWO(workoutId) {
   const workout = (appState.recommendations||[]).find(r => r.id === workoutId);
   if (!workout) { showAlert('Treino não encontrado'); return; }
 
-  try {
-    showLoading('A gerar ficheiro .zwo...');
-    const res  = await fetch(`${API_BASE}/generate-zwo`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workout, ftp: getActiveFtp()||200 })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao gerar ZWO');
-
-    const blob = new Blob([data.zwoContent], { type: 'application/xml' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `${todayPrefix()}_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    a.remove();
-    // Guardar treino planeado para comparação
-    appState.lastPlannedWorkout = {
-      ts:       new Date().toISOString(),
-      title:    workout.title,
-      duration: workout.duration,
-      tss:      workout.tss,
-      intensity:workout.intensity,
-      power:    workout.power
-    };
-    saveState();
-    showAlert('✅ Ficheiro .zwo descarregado!', 'success');
-  } catch(err) {
-    showAlert('Erro ao gerar .zwo: ' + err.message);
-  } finally {
-    hideLoading();
+  if (!workout.zwoContent) {
+    showAlert('Ficheiro ZWO não disponível para este treino — gera novamente.');
+    return;
   }
+
+  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `${todayPrefix()}_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  document.body.appendChild(a);
+  a.click();
+  URL.revokeObjectURL(url);
+  a.remove();
+
+  // Guardar treino planeado para comparação
+  appState.lastPlannedWorkout = {
+    ts:       new Date().toISOString(),
+    title:    workout.title,
+    duration: workout.duration,
+    tss:      workout.tss,
+    intensity:workout.intensity,
+    power:    workout.power
+  };
+  saveState();
+  showAlert('✅ Ficheiro .zwo descarregado!', 'success');
 }
 
 // ── Last sync ─────────────────────────────────────────────────────────────────
