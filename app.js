@@ -376,9 +376,55 @@ function updateHistoryUI() {
       <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
       <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
       <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
-      <td>${w.perceived_exertion ? w.perceived_exertion + '/10' : '—'}</td>
-      <td><span class="badge">Completo</span></td>
+      <td>${hrEditableCell(w.id, 'average_heartrate', w.average_heartrate)}</td>
+      <td>${hrEditableCell(w.id, 'max_heartrate', w.max_heartrate)}</td>
     </tr>`).join('');
+}
+
+function hrEditableCell(activityId, field, value) {
+  const display = value ? Math.round(value) : '—';
+  return `<span class="hr-editable" data-activity-id="${activityId}" data-field="${field}"
+            contenteditable="true"
+            onblur="saveHrEdit(this)"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"
+            title="Clique para editar e prima Enter ou clique fora para guardar"
+          >${display}</span>`;
+}
+
+async function saveHrEdit(el) {
+  const activityId = el.dataset.activityId;
+  const field       = el.dataset.field;
+  const raw         = el.textContent.trim().replace(/[^\d]/g, '');
+  const newValue    = raw ? parseInt(raw) : null;
+
+  // Encontrar o treino no estado local para comparar e reverter se necessário
+  const workout = (appState.workouts || []).find(w => String(w.id) === String(activityId));
+  const oldValue = workout ? workout[field] : null;
+
+  if (newValue === oldValue) { el.textContent = oldValue ? Math.round(oldValue) : '—'; return; }
+
+  el.classList.add('hr-saving');
+  try {
+    const res = await fetch(`${API_BASE}/update-activity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activityId, field, value: newValue })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao actualizar');
+
+    if (workout) workout[field] = newValue;
+    el.textContent = newValue ? Math.round(newValue) : '—';
+    el.classList.remove('hr-saving');
+    el.classList.add('hr-saved');
+    setTimeout(() => el.classList.remove('hr-saved'), 1200);
+  } catch (err) {
+    el.classList.remove('hr-saving');
+    el.classList.add('hr-error');
+    el.textContent = oldValue ? Math.round(oldValue) : '—';
+    showAlert('Erro ao guardar: ' + err.message);
+    setTimeout(() => el.classList.remove('hr-error'), 1500);
+  }
 }
 
 // ── Análise UI ────────────────────────────────────────────────────────────────

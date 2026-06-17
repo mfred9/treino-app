@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v64 - Dashboard Inteligente</title>
+<title>Treino App v65 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -455,6 +455,17 @@ tbody tr:hover td { background: var(--paper3); }
   padding: 1px 6px; border-radius: 6px; margin-left: 5px;
 }
 
+.hr-editable {
+  display: inline-block; min-width: 28px; padding: 2px 6px;
+  border-radius: 5px; border: 1px dashed transparent;
+  cursor: text; transition: all 0.15s;
+}
+.hr-editable:hover  { border-color: var(--border2); background: var(--paper3); }
+.hr-editable:focus  { outline: none; border-color: var(--orange-brd); background: var(--paper3); color: var(--ink); }
+.hr-saving { opacity: 0.5; }
+.hr-saved  { background: var(--green-dim) !important; color: var(--green) !important; border-color: var(--green-brd) !important; }
+.hr-error  { background: rgba(220,38,38,0.1) !important; color: #dc2626 !important; border-color: rgba(220,38,38,0.4) !important; }
+
 /* MyWhoosh */
 .mywhoosh-section  { margin-top: 22px; }
 .mywhoosh-header   { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -817,7 +828,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v64</div>
+      <div class="header-title">TREINO <em>APP</em> v65</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -978,7 +989,7 @@ footer {
             <thead>
               <tr>
                 <th>Data</th><th>Tipo</th><th>Duração</th>
-                <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RPE</th><th>Estado</th>
+                <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RC Médio</th><th>RC Máximo</th>
               </tr>
             </thead>
             <tbody id="history-tbody">
@@ -1266,7 +1277,7 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v64 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v65 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 

@@ -504,9 +504,7 @@ export function calcTSS(intervals) {
 // ─── Descrição textual do treino ──────────────────────────────────────────────
 export function buildDescription(workout, intervals) {
   const wu   = intervals.filter(i => i.tipo === 'warmup');
-  const work = intervals.filter(i => i.tipo === 'work');
   const cd   = intervals.filter(i => i.tipo === 'cooldown');
-  const desc0 = workout.blocos[0]?.descanso;
   let d = '';
 
   if (wu.length === 1) {
@@ -515,18 +513,30 @@ export function buildDescription(workout, intervals) {
     d += `<strong>Aquecimento:</strong> ${wu.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' → ')} FTP<br>`;
   }
 
-  // Verificar se todos os blocos work têm a mesma duração (repetição uniforme)
+  // Trabalhar com a secção "principal" completa (work + recovery), na ordem real
+  const principal = intervals.filter(i => i.tipo === 'work' || i.tipo === 'recovery');
+  const work       = principal.filter(i => i.tipo === 'work');
+  const recoveries = principal.filter(i => i.tipo === 'recovery');
+  const hasRecovery = recoveries.length > 0;
   const allSameDuration = work.length > 0 && work.every(w => w.duracao === work[0].duracao);
+  const allSameRecovery = recoveries.every(r => r.duracao === recoveries[0]?.duracao);
+  // Uniforme "Nx (work + descanso)" só é válido se houver exactamente N-1 descansos (um entre cada par)
+  const isRegularPattern = allSameDuration && allSameRecovery && recoveries.length === work.length - 1;
 
-  if (work.length === 1) {
+  if (work.length === 1 && !hasRecovery) {
     d += `<strong>Principal:</strong> ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
-  } else if (allSameDuration && desc0 && desc0 > 0) {
-    d += `<strong>Principal:</strong> ${work.length}x (${work[0].duracao}min @ ${work[0].ftp}% FTP + ${desc0}min descanso)<br>`;
-  } else if (allSameDuration) {
+  } else if (isRegularPattern && hasRecovery) {
+    const recDur = recoveries[0].duracao;
+    d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP (${recDur}min descanso entre blocos)<br>`;
+  } else if (allSameDuration && !hasRecovery) {
     d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
   } else {
-    // Blocos com durações diferentes — listar cada um
-    d += `<strong>Principal:</strong> ${work.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' + ')} FTP<br>`;
+    // Padrão irregular — listar a sequência completa e real
+    d += `<strong>Principal:</strong> ` + principal.map(s =>
+      s.tipo === 'recovery'
+        ? `${s.duracao}min descanso`
+        : `${s.duracao}min @ ${s.ftp}%`
+    ).join(' + ') + ` FTP<br>`;
   }
 
   if (cd.length === 1) {
