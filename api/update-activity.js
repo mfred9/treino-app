@@ -30,14 +30,34 @@ export default async function handler(req, res) {
       body: JSON.stringify({ [field]: value })
     });
 
+    const responseText = await putRes.text();
+    console.log(`[update-activity] PUT ${activityId} status=${putRes.status} body_enviado={"${field}":${value}} resposta=${responseText.slice(0,300)}`);
+
     if (!putRes.ok) {
-      const errText = await putRes.text();
-      console.error(`[update-activity] Intervals.icu ${putRes.status}: ${errText.slice(0,200)}`);
-      return res.status(putRes.status).json({ error: `Intervals.icu rejeitou a actualização (${putRes.status}).` });
+      return res.status(putRes.status).json({ error: `Intervals.icu rejeitou a actualização (${putRes.status}): ${responseText.slice(0,150)}` });
     }
 
-    console.log(`[update-activity] Actividade ${activityId}: ${field} = ${value}`);
-    return res.status(200).json({ success: true, activityId, field, value });
+    // Verificar se o campo foi REALMENTE actualizado lendo a resposta devolvida
+    let confirmedValue = value;
+    try {
+      const parsed = JSON.parse(responseText);
+      confirmedValue = parsed[field];
+      if (confirmedValue !== value) {
+        console.log(`[update-activity] AVISO: pedimos ${field}=${value} mas Intervals.icu devolveu ${field}=${confirmedValue} — o campo pode ser recalculado automaticamente e não aceitar edição manual.`);
+        return res.status(200).json({
+          success: false,
+          warning: true,
+          activityId, field,
+          requestedValue: value,
+          actualValue: confirmedValue,
+          message: `O Intervals.icu não guardou o valor manual — provavelmente recalcula "${field}" automaticamente a partir dos dados originais da actividade.`
+        });
+      }
+    } catch(_) {
+      // resposta não é JSON parseável — assumir sucesso baseado no status 200
+    }
+
+    return res.status(200).json({ success: true, activityId, field, value: confirmedValue });
 
   } catch (err) {
     console.error('[update-activity] Erro:', err.message);

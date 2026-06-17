@@ -79,10 +79,16 @@ function repairJSON(raw) {
 }
 
 // ─── Chamada IA — retry + fallback para todos os providers ────────────────────
-export async function callAI(prompt, cfg, tentativa = 0) {
+export async function callAI(prompt, cfg, tentativa = 0, totalAttempts = 0) {
   const { model, provider, apiKey, maxTokens = 8192 } = cfg;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 55000);
+
+  // Limite absoluto de tentativas — nunca mais de 3 chamadas reais à API no total
+  if (totalAttempts >= 3) {
+    clearTimeout(timer);
+    throw new Error(`Limite de tentativas excedido (${totalAttempts}) — ${provider}/${model} indisponível`);
+  }
 
   try {
     let res, raw;
@@ -101,17 +107,22 @@ export async function callAI(prompt, cfg, tentativa = 0) {
         }
       );
 
-      // 429/503: 1 retry → depois fallback para Flash-Lite
-      if ((res.status === 429 || res.status === 503) && tentativa < 1) {
+      // 429/503 no modelo principal (flash): 1 retry → depois fallback ÚNICO para Flash-Lite
+      if ((res.status === 429 || res.status === 503) && tentativa < 1 && model !== 'gemini-2.5-flash-lite') {
         clearTimeout(timer);
         await new Promise(r => setTimeout(r, 2000));
-        return callAI(prompt, cfg, tentativa + 1);
+        return callAI(prompt, cfg, tentativa + 1, totalAttempts + 1);
       }
-      if ((res.status === 429 || res.status === 503) && tentativa >= 1) {
+      if ((res.status === 429 || res.status === 503) && model !== 'gemini-2.5-flash-lite') {
         const fallbackModel = 'gemini-2.5-flash-lite';
         console.log(`Gemini ${res.status} tentativa ${tentativa} — fallback: ${fallbackModel}`);
         clearTimeout(timer);
-        return callAI(prompt, { ...cfg, model: fallbackModel }, 0);
+        return callAI(prompt, { ...cfg, model: fallbackModel }, 0, totalAttempts + 1);
+      }
+      // Se o PRÓPRIO Flash-Lite (fallback) também der 429/503 — não há mais para onde fugir, falhar já
+      if ((res.status === 429 || res.status === 503) && model === 'gemini-2.5-flash-lite') {
+        clearTimeout(timer);
+        throw new Error(`Gemini ${res.status} (flash-lite também esgotado)`);
       }
       if (!res.ok) throw new Error(`Gemini ${res.status}`);
 
@@ -147,11 +158,11 @@ export async function callAI(prompt, cfg, tentativa = 0) {
         body: JSON.stringify(body)
       });
 
-      // Retry para providers não-Google
+      // Retry para providers não-Google — também respeita o limite absoluto
       if ((res.status === 429 || res.status === 503) && tentativa < 2) {
         clearTimeout(timer);
         await new Promise(r => setTimeout(r, 3000));
-        return callAI(prompt, cfg, tentativa + 1);
+        return callAI(prompt, cfg, tentativa + 1, totalAttempts + 1);
       }
       if (!res.ok) throw new Error(`${provider} ${res.status}`);
 

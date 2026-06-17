@@ -413,6 +413,17 @@ async function saveHrEdit(el) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Erro ao actualizar');
 
+    if (data.warning) {
+      // Intervals.icu recalculou o campo e ignorou o valor manual — reverter e avisar
+      el.classList.remove('hr-saving');
+      el.classList.add('hr-error');
+      el.textContent = data.actualValue ? Math.round(data.actualValue) : '—';
+      if (workout) workout[field] = data.actualValue;
+      showAlert(`O Intervals.icu não permite editar "${field === 'average_heartrate' ? 'RC Médio' : 'RC Máximo'}" manualmente — é recalculado automaticamente a partir dos dados originais da actividade.`);
+      setTimeout(() => el.classList.remove('hr-error'), 2000);
+      return;
+    }
+
     if (workout) workout[field] = newValue;
     el.textContent = newValue ? Math.round(newValue) : '—';
     el.classList.remove('hr-saving');
