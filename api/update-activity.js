@@ -38,12 +38,14 @@ export default async function handler(req, res) {
     }
 
     // Verificar se o campo foi REALMENTE actualizado lendo a resposta devolvida
+    // Tolerância de ±1 porque o Intervals.icu pode arredondar valores internos (ex: 154.6 -> 155)
     let confirmedValue = value;
     try {
       const parsed = JSON.parse(responseText);
       confirmedValue = parsed[field];
-      if (confirmedValue !== value) {
-        console.log(`[update-activity] AVISO: pedimos ${field}=${value} mas Intervals.icu devolveu ${field}=${confirmedValue} — o campo pode ser recalculado automaticamente e não aceitar edição manual.`);
+      const diff = (confirmedValue !== null && value !== null) ? Math.abs(confirmedValue - value) : null;
+      if (diff !== null && diff > 1) {
+        console.log(`[update-activity] AVISO: pedimos ${field}=${value} mas Intervals.icu devolveu ${field}=${confirmedValue} (diferença de ${diff}, fora da tolerância de arredondamento) — o campo pode ser recalculado automaticamente.`);
         return res.status(200).json({
           success: false,
           warning: true,

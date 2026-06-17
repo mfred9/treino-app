@@ -227,11 +227,11 @@ export default async function handler(req, res) {
     ['VO2 Max', 'Anaerobic', 'Sprint']
   ];
 
-  // Sequencial com pausa — evita ultrapassar o RPM do Gemini
+  // Sequencial com pausa reduzida — sequencial já respeita o RPM do Gemini (1 chamada de cada vez)
   const g1 = await processGrupo(grupos[0], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
-  await new Promise(r => setTimeout(r, 3000));
+  await new Promise(r => setTimeout(r, 1500));
   const g2 = await processGrupo(grupos[1], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
-  await new Promise(r => setTimeout(r, 3000));
+  await new Promise(r => setTimeout(r, 1500));
   const [g3, analise] = await Promise.all([
     processGrupo(grupos[2], athleteData, recentWorkouts, duration, aiConfig, wellnessData),
     processAnalise(athleteData, recentWorkouts, grupos.flat(), aiConfig, wellnessData)

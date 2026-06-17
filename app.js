@@ -5,12 +5,12 @@ const CONFIG = {
 };
 
 const MODELS_INFO = {
-  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250  },
-  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000 },
-  'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000 },
-  'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',     provider: 'groq',     limit: 1000 },
-  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: 500  },
-  'gpt-oss-120b':          { name: 'Cerebras — GPT-OSS 120B',  provider: 'cerebras', limit: 9999 }
+  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250,  rpm: 10 },
+  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000, rpm: 15 },
+  'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000, rpm: 30 },
+  'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',     provider: 'groq',     limit: 1000, rpm: 30 },
+  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: null, rpm: null },
+  'gpt-oss-120b':          { name: 'Cerebras — GPT-OSS 120B',  provider: 'cerebras', limit: 9999, rpm: 30 }
 };
 
 // API seleccionada — persiste no localStorage
@@ -51,7 +51,7 @@ async function loadApiCounters() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
 
-    updateApiDashboard(data.counters, data.redisAvailable);
+    updateApiDashboard(data.counters, data.redisAvailable, data.rpmCounters);
   } catch(e) {
     console.log('Contador API indisponível:', e.message);
   }
@@ -71,14 +71,15 @@ async function incrementApiCounter(model) {
   }
 }
 
-function updateApiDashboard(counters, redisAvailable) {
+function updateApiDashboard(counters, redisAvailable, rpmCounters) {
   if (!counters) return;
 
   const model    = selectedModel;
   const info     = MODELS_INFO[model];
   const count    = counters[model] || 0;
-  const limit    = info?.limit || 250;
-  const pct      = limit >= 9999 ? 0 : Math.min((count / limit) * 100, 100);
+  const limit    = info?.limit ?? null;
+  const hasLimit = limit !== null && limit < 9999;
+  const pct      = hasLimit ? Math.min((count / limit) * 100, 100) : 0;
 
   const nameEl  = document.getElementById('api-counter-name');
   const barEl   = document.getElementById('api-counter-bar');
@@ -90,8 +91,28 @@ function updateApiDashboard(counters, redisAvailable) {
     barEl.style.width = pct + '%';
     barEl.className   = 'api-counter-bar' + (pct > 85 ? ' danger' : pct > 60 ? ' warn' : '');
   }
-  if (valEl) valEl.textContent = limit >= 9999 ? `${count} req` : `${count} / ${limit}`;
+  if (valEl) {
+    if (limit === null) valEl.textContent = `${count} req (sem limite diário conhecido)`;
+    else if (limit >= 9999) valEl.textContent = `${count} req`;
+    else valEl.textContent = `${count} / ${limit}`;
+  }
   if (statEl) statEl.textContent = redisAvailable ? '🟢 Redis' : '🟡 local';
+
+  // RPM (requests por minuto) — janela móvel de 60s
+  const rpmCount = (rpmCounters && rpmCounters[model]) || 0;
+  const rpmLimit = info?.rpm ?? null;
+  const rpmPct   = rpmLimit ? Math.min((rpmCount / rpmLimit) * 100, 100) : 0;
+
+  const rpmItemEl = document.getElementById('api-counter-rpm-item');
+  const rpmBarEl  = document.getElementById('api-counter-rpm-bar');
+  const rpmValEl  = document.getElementById('api-counter-rpm-val');
+
+  if (rpmItemEl) rpmItemEl.style.display = rpmLimit ? '' : 'none';
+  if (rpmBarEl) {
+    rpmBarEl.style.width = rpmPct + '%';
+    rpmBarEl.className   = 'api-counter-bar' + (rpmPct > 85 ? ' danger' : rpmPct > 60 ? ' warn' : '');
+  }
+  if (rpmValEl) rpmValEl.textContent = rpmLimit ? `${rpmCount} / ${rpmLimit}` : '—';
 }
 
 function initApiSelector() {

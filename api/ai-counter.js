@@ -1,12 +1,12 @@
 export const config = { api: { bodyParser: true } };
 
 const MODELS = {
-  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250  },
-  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000 },
-  'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000 },
-  'llama-4-maverick':      { name: 'Groq — Llama 4 Maverick', provider: 'groq',     limit: 1000 },
-  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: 500  },
-  'llama-3.3-70b':          { name: 'Cerebras — Llama 3.3 70B',provider: 'cerebras', limit: 9999 }
+  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250,  rpm: 10 },
+  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000, rpm: 15 },
+  'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000, rpm: 30 },
+  'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',     provider: 'groq',     limit: 1000, rpm: 30 },
+  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: null, rpm: null },
+  'gpt-oss-120b':          { name: 'Cerebras — GPT-OSS 120B',  provider: 'cerebras', limit: 9999, rpm: 30 }
 };
 
 async function redisCommand(url, token, command) {
@@ -23,6 +23,11 @@ function todayKey(model) {
   const d    = new Date();
   const date = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   return `treino:${model}:${date}`;
+}
+
+function minuteKey(model) {
+  const minuteEpoch = Math.floor(Date.now() / 60000); // janela fixa de 60s
+  return `treino:rpm:${model}:${minuteEpoch}`;
 }
 
 export default async function handler(req, res) {
@@ -43,6 +48,7 @@ export default async function handler(req, res) {
     if (!redisUrl || !redisToken) {
       return res.status(200).json({
         counters: Object.fromEntries(Object.keys(MODELS).map(k => [k, 0])),
+        rpmCounters: Object.fromEntries(Object.keys(MODELS).map(k => [k, 0])),
         models: MODELS,
         redisAvailable: false
       });
@@ -73,6 +79,10 @@ export default async function handler(req, res) {
       const key = todayKey(model);
       await redisCommand(redisUrl, redisToken, ['INCR', key]);
       await redisCommand(redisUrl, redisToken, ['EXPIRE', key, 86400]);
+
+      const mKey = minuteKey(model);
+      await redisCommand(redisUrl, redisToken, ['INCR', mKey]);
+      await redisCommand(redisUrl, redisToken, ['EXPIRE', mKey, 65]); // expira pouco depois da janela de 60s
     }
 
     const keys   = Object.keys(MODELS);
@@ -80,10 +90,15 @@ export default async function handler(req, res) {
       keys.map(k => redisCommand(redisUrl, redisToken, ['GET', todayKey(k)])
         .then(r => r.result || 0).catch(() => 0))
     );
+    const rpmValues = await Promise.all(
+      keys.map(k => redisCommand(redisUrl, redisToken, ['GET', minuteKey(k)])
+        .then(r => r.result || 0).catch(() => 0))
+    );
 
     const counters = Object.fromEntries(keys.map((k, i) => [k, parseInt(values[i]) || 0]));
+    const rpmCounters = Object.fromEntries(keys.map((k, i) => [k, parseInt(rpmValues[i]) || 0]));
 
-    return res.status(200).json({ counters, models: MODELS, redisAvailable: true });
+    return res.status(200).json({ counters, rpmCounters, models: MODELS, redisAvailable: true });
 
   } catch (err) {
     console.error('ai-counter:', err.message);
