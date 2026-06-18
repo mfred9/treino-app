@@ -658,7 +658,11 @@ ${steps}
 
 // ─── Converter para formato frontend ─────────────────────────────────────────
 export function toFrontend(workout, intervals, ftp, index, justificacao = '') {
-  const total  = intervals.reduce((s, i) => s + i.duracao, 0);
+  const rawTotal = intervals.reduce((s, i) => s + i.duracao, 0);
+  // Corrigir erro de precisão flutuante (ex: 59.99999999999999 -> 60)
+  const total = Math.abs(rawTotal - Math.round(rawTotal)) < 0.01
+    ? Math.round(rawTotal)
+    : Math.round(rawTotal * 100) / 100;
   const tss    = calcTSS(intervals);
   const avgPow = Math.round(intervals.reduce((s, i) => s + i.power * i.duracao, 0) / total);
   const avgInt = Math.round(intervals.reduce((s, i) => s + i.ftp   * i.duracao, 0) / total);
