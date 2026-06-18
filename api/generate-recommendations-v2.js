@@ -30,7 +30,7 @@ const TIPO_GUIA = {
     personalidade: 'A zona de maior eficiência — 88-94% FTP. Sessão com identidade própria, não uma repetição mecânica de blocos iguais.',
     estrutura: 'Base de sweet spot sustentado, combinada com PELO MENOS 3 zonas diferentes ao longo da sessão (ex: z4_sweetspot + z3_tempo + z7_vo2max + z8_anaerobic) — nunca apenas sweetspot+1 outra zona. Picos curtos (15-90seg) de intensidade mais alta intercalados, variando o padrão: por vezes um pico isolado, por vezes 2 picos consecutivos de intensidades diferentes (ex: 1 pico vo2max seguido de 1 pico anaeróbico mais curto), por vezes uma pequena escada a subir (tempo → sweetspot → pico).',
     aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, 3 degraus, total 8-10min.',
-    blocos_guia: 'Sequência de passos com duração total a preencher o tempo principal: secções de z4_sweetspot de 4-12min, interrompidas por 3-5 picos curtos VARIADOS de z7_vo2max ou z8_anaerobic (15-90seg cada, intensidades diferentes entre si). Inclui obrigatoriamente pelo menos 1 secção a z3_tempo (transição/recuperação activa, não z1) para teres 3+ zonas na sessão. Considera 1 momento com 2 picos consecutivos de zonas diferentes sem voltar à base entre eles. Nunca repetir o mesmo padrão de bloco 3+ vezes seguidas.',
+    blocos_guia: 'Sequência de passos com duração total a preencher o tempo principal: secções de z4_sweetspot de 4-12min, interrompidas por 3-5 picos curtos VARIADOS de z7_vo2max ou z8_anaerobic (15-90seg cada, intensidades diferentes entre si). Inclui obrigatoriamente pelo menos 1 secção a z3_tempo (transição/recuperação activa, não z1) para teres 3+ zonas na sessão. Considera 1 momento com 2 picos consecutivos de zonas diferentes sem voltar à base entre eles. Nunca repetir o mesmo padrão de bloco 3+ vezes seguidas. Considera também variar a cadência em 1-2 secções de sweetspot (ex: 60rpm para trabalho de força, ou 95-100rpm para um troço mais leve) — usa o campo opcional "cadencia".',
   },
   'Threshold': {
     personalidade: 'Trabalho directamente no limite do lactato. Blocos que exigem concentração total.',
@@ -54,7 +54,7 @@ const TIPO_GUIA = {
     personalidade: 'Potência explosiva acima do VO2max. Simula subidas explosivas do XCO — irregulares, nunca um metrónomo perfeito.',
     estrutura: 'Esforços a z8_anaerobic de duração variável (não todos iguais), com recuperação que também varia (mais curta entre esforços próximos, mais longa a meio da sessão). PELO MENOS 3 zonas diferentes na sessão: combina z8_anaerobic com secções de z3_tempo ou z4_sweetspot entre grupos de esforços (simulando trechos de subida sustida), e considera 1-2 picos de z9_sprint ou z7_vo2max para variar ainda mais a intensidade dos esforços (não todos exactamente ao mesmo nível). Inclui pelo menos 1 momento com 2 esforços intensos consecutivos (sem recuperação completa entre eles) para simular uma secção mais dura da subida.',
     aquecimento_nota: 'Aquecimento z1→z2→z3→z4 com 2-3 activações a z8 de 15-20seg. Total 10-12min.',
-    blocos_guia: 'Sequência de 6-10 esforços (a maioria z8_anaerobic, mas considera variar 1-2 para z9_sprint ou z7_vo2max), durações entre 30seg-2min que variam entre si, recuperações a z1_recovery entre 1-3min (também variáveis). Agrupa os esforços em 2-3 blocos, com secções de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos. Pelo menos um par de esforços deve ficar consecutivo com recuperação curta (<1min) entre eles.',
+    blocos_guia: 'Sequência de 6-10 esforços (a maioria z8_anaerobic, mas considera variar 1-2 para z9_sprint ou z7_vo2max), durações entre 30seg-2min que variam entre si, recuperações a z1_recovery entre 1-3min (também variáveis). Agrupa os esforços em 2-3 blocos, com secções de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos. Pelo menos um par de esforços deve ficar consecutivo com recuperação curta (<1min) entre eles. Considera baixar a cadência para 50-60rpm nalguns esforços anaeróbicos (simula força em subida) e usar cadência alta 100+rpm noutros (simula explosão neuromuscular) — usa o campo opcional "cadencia".',
   },
   'Sprint': {
     personalidade: 'Sprints neuromusculares máximos. Qualidade > quantidade.',
@@ -108,9 +108,10 @@ RESPONDE APENAS JSON:
       "tipo": "${tipos[0]}",
       "aquecimento": [{"duracao": 3, "zona": "z1_recovery"}, {"duracao": 2, "zona": "z2_endurance"}],
       "segmento_principal": [
-        {"duracao": 8, "zona": "z4_sweetspot"},
+        {"duracao": 8, "zona": "z4_sweetspot", "cadencia": 85},
         {"duracao": 1, "zona": "z8_anaerobic"},
-        {"duracao": 6, "zona": "z4_sweetspot"},
+        {"duracao": 0.17, "zona": "z9_sprint"},
+        {"duracao": 6, "zonaInicial": "z3_tempo", "zonaFinal": "z4_sweetspot"},
         {"duracao": 1, "zona": "z1_recovery"}
       ],
       "arrefecimento": [{"duracao": 5, "zona": "z1_recovery"}],
@@ -118,7 +119,12 @@ RESPONDE APENAS JSON:
       "explicacao_blocos": "Motivo da estrutura escolhida."
     }
   ]
-}`;
+}
+
+NOTAS sobre o segmento_principal:
+- "cadencia": campo OPCIONAL (rpm) em qualquer passo. Omite quando não é relevante (maioria dos casos). Usa para dar textura extra: 50-60rpm em blocos de força/torque, 95-105rpm em activação neuromuscular.
+- Passos muito curtos (picos de sprint/activação): podes usar duracao fraccionária em minutos, ex: 0.17 = 10seg, 0.33 = 20seg, 0.5 = 30seg. Útil para picos neuromusculares muito breves e intensos (z9_sprint).
+- "zonaInicial"+"zonaFinal" em vez de "zona": cria uma RAMPA — a potência sobe (ou desce) gradualmente da zonaInicial até à zonaFinal ao longo da duração do passo, em vez de ser constante. Usa isto com moderação (no máximo 1-2 vezes por treino) para criar um efeito de "build" progressivo, normalmente num bloco mais longo (4-6min) a fechar uma secção.`;
 }
 
 function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData = null) {

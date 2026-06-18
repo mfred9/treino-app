@@ -279,7 +279,12 @@ export function normalizeWorkout(w) {
   // Permite variedade real de intensidade dentro da sessão (picos, alternância
   // de zonas), em vez de "N blocos idênticos + descanso fixo".
   if (Array.isArray(n.segmento_principal)) {
-    n.segmento_principal = n.segmento_principal.map(s => ({ ...s, zona: normalizeZona(s.zona) }));
+    n.segmento_principal = n.segmento_principal.map(s => {
+      if (s.zonaInicial && s.zonaFinal) {
+        return { ...s, zonaInicial: normalizeZona(s.zonaInicial), zonaFinal: normalizeZona(s.zonaFinal) };
+      }
+      return { ...s, zona: normalizeZona(s.zona) };
+    });
   }
   // Compatibilidade retroativa: se a IA ainda devolver "blocos" (formato antigo),
   // converter para segmento_principal expandindo descanso em passos próprios.
@@ -329,7 +334,13 @@ export function validateWorkout(w) {
       console.log(`[validate] FALHOU passo.duracao (${w.tipo}): ${JSON.stringify(passo)}`);
       return false;
     }
-    if (!ZONES[passo.zona]) {
+    const isRamp = passo.zonaInicial && passo.zonaFinal;
+    if (isRamp) {
+      if (!ZONES[passo.zonaInicial] || !ZONES[passo.zonaFinal]) {
+        console.log(`[validate] FALHOU passo ramp (${w.tipo}): zonaInicial="${passo.zonaInicial}" zonaFinal="${passo.zonaFinal}"`);
+        return false;
+      }
+    } else if (!ZONES[passo.zona]) {
       console.log(`[validate] FALHOU passo.zona (${w.tipo}): "${passo.zona}" — válidas: ${Object.keys(ZONES).join(', ')}`);
       return false;
     }
@@ -383,69 +394,114 @@ export function sanitize(w, targetDuration) {
   }
 
   // 3. Normalizar segmento_principal — sequência livre de passos {zona, duracao}
-  //    Cada passo individual: máx 20min (mesma regra que os antigos "blocos").
-  //    Sem conceito de "descanso fixo": qualquer passo pode ser z1_recovery.
+  //    Cada passo individual: máx 20min. Passos "micro" (<1min, ex: picos de
+  //    sprint de 10-20s) são preservados tal como vêm, sem arredondar para 1min
+  //    — só participam no ajuste fino de duração os passos ≥1min.
   let passos = (s.segmento_principal || [])
-    .filter(p => ZONES[p.zona])
-    .map(p => ({ zona: p.zona, duracao: Math.min(Math.max(p.duracao || 1, 1), 20) }));
+    .filter(p => (p.zonaInicial && p.zonaFinal && ZONES[p.zonaInicial] && ZONES[p.zonaFinal]) || ZONES[p.zona])
+    .map((p, idx) => {
+      const durMin = p.duracao || 1;
+      const isMicro = durMin < 1; // ex: 0.17min = 10s
+      const isRamp  = !!(p.zonaInicial && p.zonaFinal);
+      return {
+        ...(isRamp ? { zonaInicial: p.zonaInicial, zonaFinal: p.zonaFinal } : { zona: p.zona }),
+        duracao: isMicro ? Math.max(0.05, durMin) : Math.min(Math.max(durMin, 1), 20),
+        micro: isMicro,
+        origIdx: idx,
+        ...(p.cadencia ? { cadencia: p.cadencia } : {})
+      };
+    });
 
-  if (passos.length === 0) passos.push({ zona: 'z2_endurance', duracao: 10 });
+  if (passos.length === 0) passos.push({ zona: 'z2_endurance', duracao: 10, micro: false, origIdx: 0 });
 
   // 4. Calcular budget disponível para o segmento principal
   const wuDur  = s.aquecimento.reduce((sum, x) => sum + x.duracao, 0);
   const cdDur  = s.arrefecimento.reduce((sum, x) => sum + x.duracao, 0);
   const budget = targetDuration - wuDur - cdDur;
 
-  if (budget <= 2) {
+  // Picos "micro" (<1min) ficam de fora do escalamento — duração fixa, não fazem
+  // sentido fisiológico se forem alongados/encurtados proporcionalmente.
+  const microPassos     = passos.filter(p => p.micro);
+  const microDur        = microPassos.reduce((sum, p) => sum + p.duracao, 0);
+  let escaláveis        = passos.filter(p => !p.micro);
+  const budgetEscalavel = budget - microDur;
+
+  if (budgetEscalavel <= 2 || escaláveis.length === 0) {
     // Aquecimento+arrefecimento já excedem o target — reduzir proporcionalmente
     const scale = (targetDuration - 2) / (wuDur + cdDur);
     s.aquecimento   = s.aquecimento.map(x => ({ ...x, duracao: Math.max(1, Math.round(x.duracao * scale)) }));
     s.arrefecimento = [{ duracao: Math.min(5, Math.max(1, Math.round(cdDur * scale))), zona: 'z1_recovery' }];
-    passos = [{ zona: passos[0].zona, duracao: Math.max(1, targetDuration - s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) - s.arrefecimento[0].duracao) }];
+    const zonaBase = escaláveis[0]?.zona || passos[0].zona;
+    escaláveis = [{ zona: zonaBase, duracao: Math.max(1, targetDuration - s.aquecimento.reduce((sum,x)=>sum+x.duracao,0) - s.arrefecimento[0].duracao - microDur), micro: false, origIdx: -1 }];
   } else {
-    // 5. Escalar a sequência de passos proporcionalmente para caber no budget
-    const somaPassos = passos.reduce((sum, p) => sum + p.duracao, 0);
-    const scale = budget / somaPassos;
-    passos = passos.map(p => ({ zona: p.zona, duracao: Math.max(1, Math.round(p.duracao * scale)) }));
+    // 5. Escalar a sequência de passos (não-micro) proporcionalmente para caber no budget
+    const somaPassos = escaláveis.reduce((sum, p) => sum + p.duracao, 0);
+    const scale = budgetEscalavel / somaPassos;
+    escaláveis = escaláveis.map(p => {
+      const cap = (p.zonaInicial && p.zonaFinal) ? 10 : 20; // ramps mais longas que isso não fazem sentido fisiológico
+      return { ...p, duracao: Math.min(cap, Math.max(1, Math.round(p.duracao * scale))) };
+    });
 
     // 6. Ajuste fino — distribuir diferença residual de forma equilibrada (1min de cada vez)
-    let remaining = budget - passos.reduce((sum, p) => sum + p.duracao, 0);
+    let remaining = budgetEscalavel - escaláveis.reduce((sum, p) => sum + p.duracao, 0);
     if (remaining > 0) {
       let guard = 0;
       while (remaining > 0 && guard < 500) {
         let added = false;
-        for (let i = 0; i < passos.length && remaining > 0; i++) {
-          if (passos[i].duracao < 20) { passos[i].duracao += 1; remaining -= 1; added = true; }
+        for (let i = 0; i < escaláveis.length && remaining > 0; i++) {
+          const cap = (escaláveis[i].zonaInicial && escaláveis[i].zonaFinal) ? 10 : 20;
+          if (escaláveis[i].duracao < cap) { escaláveis[i].duracao += 1; remaining -= 1; added = true; }
         }
         guard++;
         if (!added) break;
       }
       // Se ainda sobrar (todos a 20min), adicionar um passo extra do tipo predominante
-      if (remaining > 0) {
-        const zonaPredominante = passos.reduce((acc, p) => {
+      if (remaining > 0.001) {
+        const zonaPredominante = escaláveis.reduce((acc, p) => {
           acc[p.zona] = (acc[p.zona] || 0) + p.duracao;
           return acc;
         }, {});
         const zonaTop = Object.entries(zonaPredominante).sort((a,b) => b[1]-a[1])[0][0];
-        while (remaining > 0) {
+        while (remaining > 0.001) {
           const dur = Math.min(remaining, 20);
-          passos.push({ zona: zonaTop, duracao: dur });
+          escaláveis.push({ zona: zonaTop, duracao: dur, micro: false, origIdx: 9999 });
           remaining -= dur;
         }
       }
     } else if (remaining < 0) {
       // Faltam minutos — reduzir o último passo (nunca abaixo de 1min)
-      for (let i = passos.length - 1; i >= 0 && remaining < 0; i--) {
-        const canRemove = Math.min(-remaining, passos[i].duracao - 1);
-        passos[i].duracao -= canRemove;
+      for (let i = escaláveis.length - 1; i >= 0 && remaining < 0; i--) {
+        const canRemove = Math.min(-remaining, escaláveis[i].duracao - 1);
+        escaláveis[i].duracao -= canRemove;
         remaining += canRemove;
       }
     }
   }
 
+  // Remontar a sequência pela posição original (origIdx) — evita desalinhamento
+  passos = [...escaláveis, ...microPassos]
+    .sort((a, b) => a.origIdx - b.origIdx)
+    .map(({ micro, origIdx, ...rest }) => rest);
+
   // Remover passos que tenham ficado com 0min após ajustes
   s.segmento_principal = passos.filter(p => p.duracao > 0);
   delete s.blocos; // garantir que não sobra o formato antigo
+
+  // Correcção final — absorver qualquer resíduo de arredondamento (normalmente
+  // <1min, vindo dos micro-passos fraccionários) no último passo NÃO-micro,
+  // garantindo que a duração total fecha exactamente no target.
+  const somaFinal = s.aquecimento.reduce((a,x)=>a+x.duracao,0)
+    + s.segmento_principal.reduce((a,x)=>a+x.duracao,0)
+    + s.arrefecimento.reduce((a,x)=>a+x.duracao,0);
+  const residuo = targetDuration - somaFinal;
+  if (Math.abs(residuo) > 0.001) {
+    for (let i = s.segmento_principal.length - 1; i >= 0; i--) {
+      if (s.segmento_principal[i].duracao >= 1) { // não tocar em micro-passos
+        s.segmento_principal[i].duracao = Math.max(1, Math.round((s.segmento_principal[i].duracao + residuo) * 100) / 100);
+        break;
+      }
+    }
+  }
 
   s.duracao_total = targetDuration;
   return s;
@@ -465,12 +521,31 @@ export function buildIntervals(workout, ftp) {
   });
 
   // Segmento principal — sequência livre de passos. Cada passo é classificado
-  // como 'recovery' se for z1_recovery (consistente com a noção de descanso),
-  // ou 'work' para qualquer outra zona (incluindo picos curtos de alta intensidade).
+  // como 'recovery' se for z1_recovery, ou 'work' para qualquer outra zona
+  // (incluindo picos curtos de alta intensidade). Um passo pode também ser uma
+  // RAMPA (zonaInicial+zonaFinal em vez de zona única) — potência que sobe ou
+  // desce gradualmente ao longo da duração, em vez de constante.
   workout.segmento_principal.forEach(passo => {
+    if (passo.zonaInicial && passo.zonaFinal) {
+      // Passo tipo ramp — guardar ftpInicial/ftpFinal; ftp médio usado para TSS/zona
+      const ftpIni = getZonePower(passo.zonaInicial);
+      const ftpFim = getZonePower(passo.zonaFinal);
+      const ftpMed = (ftpIni + ftpFim) / 2;
+      intervals.push({
+        tipo: 'work', duracao: passo.duracao, ftp: ftpMed,
+        power: Math.round(ftp * ftpMed / 100),
+        ramp: true, ftpInicial: ftpIni, ftpFinal: ftpFim,
+        powerInicial: Math.round(ftp * ftpIni / 100), powerFinal: Math.round(ftp * ftpFim / 100),
+        ...(passo.cadencia ? { cadencia: passo.cadencia } : {})
+      });
+      return;
+    }
     const ftpPct = getZonePower(passo.zona);
     const tipo   = passo.zona === 'z1_recovery' ? 'recovery' : 'work';
-    intervals.push({ tipo, duracao: passo.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), zona: passo.zona });
+    intervals.push({
+      tipo, duracao: passo.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), zona: passo.zona,
+      ...(passo.cadencia ? { cadencia: passo.cadencia } : {})
+    });
   });
 
   const cooldownSteps = Array.isArray(workout.arrefecimento)
@@ -513,7 +588,7 @@ export function buildDescription(workout, intervals) {
   const isRegularPattern = allSameDuration && allSameRecovery && recoveries.length === work.length - 1;
 
   if (work.length === 1 && !hasRecovery) {
-    d += `<strong>Principal:</strong> ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
+    d += `<strong>Principal:</strong> ${work[0].duracao}min @ ${work[0].ftp}%${work[0].cadencia ? ` (cadência ${work[0].cadencia}rpm)` : ''} FTP<br>`;
   } else if (isRegularPattern && hasRecovery) {
     const recDur = recoveries[0].duracao;
     d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP (${recDur}min descanso entre blocos)<br>`;
@@ -524,7 +599,9 @@ export function buildDescription(workout, intervals) {
     d += `<strong>Principal:</strong> ` + principal.map(s =>
       s.tipo === 'recovery'
         ? `${s.duracao}min descanso`
-        : `${s.duracao}min @ ${s.ftp}%`
+        : s.ramp
+          ? `${s.duracao}min @ ${Math.round(s.ftpInicial)}%→${Math.round(s.ftpFinal)}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
+          : `${s.duracao}min @ ${s.ftp}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
     ).join(' + ') + ` FTP<br>`;
   }
 
@@ -544,11 +621,17 @@ export function buildZWO(workout, intervals, ftp, label) {
     : `${workout.tipo.replace(/\s+/g, '_')}_FTP${ftp}W`;
 
   const steps = intervals.map(i => {
+    const dur  = Math.round(i.duracao * 60);
+    const cad  = i.cadencia ? ` Cadence="${i.cadencia}"` : '';
+    if (i.ramp) {
+      const lo = (i.ftpInicial / 100).toFixed(2);
+      const hi = (i.ftpFinal / 100).toFixed(2);
+      return `  <Ramp Duration="${dur}" PowerLow="${lo}" PowerHigh="${hi}"${cad}/>`;
+    }
     const pct  = (i.ftp / 100).toFixed(2);
     const lo   = ((i.ftp - 3) / 100).toFixed(2);
     const hi   = ((i.ftp + 3) / 100).toFixed(2);
-    const dur  = i.duracao * 60;
-    return `  <SteadyState Duration="${dur}" Power="${pct}" PowerLow="${lo}" PowerHigh="${hi}"/>`;
+    return `  <SteadyState Duration="${dur}" Power="${pct}" PowerLow="${lo}" PowerHigh="${hi}"${cad}/>`;
   }).join('\n');
 
   return `<?xml version="1.0" encoding="utf-8"?>
