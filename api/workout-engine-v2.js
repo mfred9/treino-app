@@ -565,6 +565,15 @@ export function calcTSS(intervals) {
   return Math.round(intervals.reduce((s, i) => s + (i.duracao / 60) * Math.pow(i.ftp / 100, 2) * 100, 0));
 }
 
+// Formata duração para exibição: segundos quando <1min (ex: "10s"), inteiro
+// ou 1 decimal quando >=1min (ex: "5min", "4.5min") — evita resíduos de
+// arredondamento de ponto flutuante (ex: 4.67000000000000002).
+function fmtDur(min) {
+  if (min < 1) return `${Math.round(min * 60)}s`;
+  const rounded = Math.round(min * 10) / 10;
+  return rounded % 1 === 0 ? `${rounded}min` : `${rounded}min`;
+}
+
 // ─── Descrição textual do treino ──────────────────────────────────────────────
 export function buildDescription(workout, intervals) {
   const wu   = intervals.filter(i => i.tipo === 'warmup');
@@ -572,9 +581,9 @@ export function buildDescription(workout, intervals) {
   let d = '';
 
   if (wu.length === 1) {
-    d += `<strong>Aquecimento:</strong> ${wu[0].duracao}min @ ${wu[0].ftp}% FTP<br>`;
+    d += `<strong>Aquecimento:</strong> ${fmtDur(wu[0].duracao)} @ ${wu[0].ftp}% FTP<br>`;
   } else if (wu.length > 1) {
-    d += `<strong>Aquecimento:</strong> ${wu.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' → ')} FTP<br>`;
+    d += `<strong>Aquecimento:</strong> ${wu.map(s => `${fmtDur(s.duracao)} @ ${s.ftp}%`).join(' → ')} FTP<br>`;
   }
 
   // Trabalhar com a secção "principal" completa (work + recovery), na ordem real
@@ -588,27 +597,27 @@ export function buildDescription(workout, intervals) {
   const isRegularPattern = allSameDuration && allSameRecovery && recoveries.length === work.length - 1;
 
   if (work.length === 1 && !hasRecovery) {
-    d += `<strong>Principal:</strong> ${work[0].duracao}min @ ${work[0].ftp}%${work[0].cadencia ? ` (cadência ${work[0].cadencia}rpm)` : ''} FTP<br>`;
+    d += `<strong>Principal:</strong> ${fmtDur(work[0].duracao)} @ ${work[0].ftp}%${work[0].cadencia ? ` (cadência ${work[0].cadencia}rpm)` : ''} FTP<br>`;
   } else if (isRegularPattern && hasRecovery) {
     const recDur = recoveries[0].duracao;
-    d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP (${recDur}min descanso entre blocos)<br>`;
+    d += `<strong>Principal:</strong> ${work.length}x ${fmtDur(work[0].duracao)} @ ${work[0].ftp}% FTP (${fmtDur(recDur)} descanso entre blocos)<br>`;
   } else if (allSameDuration && !hasRecovery) {
-    d += `<strong>Principal:</strong> ${work.length}x ${work[0].duracao}min @ ${work[0].ftp}% FTP<br>`;
+    d += `<strong>Principal:</strong> ${work.length}x ${fmtDur(work[0].duracao)} @ ${work[0].ftp}% FTP<br>`;
   } else {
     // Padrão irregular — listar a sequência completa e real
     d += `<strong>Principal:</strong> ` + principal.map(s =>
       s.tipo === 'recovery'
-        ? `${s.duracao}min descanso`
+        ? `${fmtDur(s.duracao)} descanso`
         : s.ramp
-          ? `${s.duracao}min @ ${Math.round(s.ftpInicial)}%→${Math.round(s.ftpFinal)}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
-          : `${s.duracao}min @ ${s.ftp}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
+          ? `${fmtDur(s.duracao)} @ ${Math.round(s.ftpInicial)}%→${Math.round(s.ftpFinal)}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
+          : `${fmtDur(s.duracao)} @ ${s.ftp}%${s.cadencia ? ` (${s.cadencia}rpm)` : ''}`
     ).join(' + ') + ` FTP<br>`;
   }
 
   if (cd.length === 1) {
-    d += `<strong>Retorno:</strong> ${cd[0].duracao}min @ ${cd[0].ftp}% FTP`;
+    d += `<strong>Retorno:</strong> ${fmtDur(cd[0].duracao)} @ ${cd[0].ftp}% FTP`;
   } else if (cd.length > 1) {
-    d += `<strong>Retorno:</strong> ${cd.map(s => `${s.duracao}min @ ${s.ftp}%`).join(' → ')} FTP`;
+    d += `<strong>Retorno:</strong> ${cd.map(s => `${fmtDur(s.duracao)} @ ${s.ftp}%`).join(' → ')} FTP`;
   }
 
   return d;
