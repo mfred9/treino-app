@@ -397,66 +397,13 @@ function updateHistoryUI() {
       <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
       <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
       <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
-      <td>${hrEditableCell(w.id, 'average_heartrate', w.average_heartrate)}</td>
-      <td>${hrEditableCell(w.id, 'max_heartrate', w.max_heartrate)}</td>
+      <td>${hrReadOnlyCell(w.average_heartrate)}</td>
+      <td>${hrReadOnlyCell(w.max_heartrate)}</td>
     </tr>`).join('');
 }
 
-function hrEditableCell(activityId, field, value) {
-  const display = value ? Math.round(value) : '—';
-  return `<span class="hr-editable" data-activity-id="${activityId}" data-field="${field}"
-            contenteditable="true"
-            onblur="saveHrEdit(this)"
-            onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"
-            title="Clique para editar e prima Enter ou clique fora para guardar"
-          >${display}</span>`;
-}
-
-async function saveHrEdit(el) {
-  const activityId = el.dataset.activityId;
-  const field       = el.dataset.field;
-  const raw         = el.textContent.trim().replace(/[^\d]/g, '');
-  const newValue    = raw ? parseInt(raw) : null;
-
-  // Encontrar o treino no estado local para comparar e reverter se necessário
-  const workout = (appState.workouts || []).find(w => String(w.id) === String(activityId));
-  const oldValue = workout ? workout[field] : null;
-
-  if (newValue === oldValue) { el.textContent = oldValue ? Math.round(oldValue) : '—'; return; }
-
-  el.classList.add('hr-saving');
-  try {
-    const res = await fetch(`${API_BASE}/update-activity`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activityId, field, value: newValue })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao actualizar');
-
-    if (data.warning) {
-      // Intervals.icu recalculou o campo e ignorou o valor manual — reverter e avisar
-      el.classList.remove('hr-saving');
-      el.classList.add('hr-error');
-      el.textContent = data.actualValue ? Math.round(data.actualValue) : '—';
-      if (workout) workout[field] = data.actualValue;
-      showAlert(`O Intervals.icu não permite editar "${field === 'average_heartrate' ? 'RC Médio' : 'RC Máximo'}" manualmente — é recalculado automaticamente a partir dos dados originais da actividade.`);
-      setTimeout(() => el.classList.remove('hr-error'), 2000);
-      return;
-    }
-
-    if (workout) workout[field] = newValue;
-    el.textContent = newValue ? Math.round(newValue) : '—';
-    el.classList.remove('hr-saving');
-    el.classList.add('hr-saved');
-    setTimeout(() => el.classList.remove('hr-saved'), 1200);
-  } catch (err) {
-    el.classList.remove('hr-saving');
-    el.classList.add('hr-error');
-    el.textContent = oldValue ? Math.round(oldValue) : '—';
-    showAlert('Erro ao guardar: ' + err.message);
-    setTimeout(() => el.classList.remove('hr-error'), 1500);
-  }
+function hrReadOnlyCell(value) {
+  return value ? Math.round(value) : '—';
 }
 
 // ── Análise UI ────────────────────────────────────────────────────────────────
@@ -2355,3 +2302,163 @@ window.addEventListener('load', () => {
     // Não pedir logo — só quando o utilizador gerar o plano
   }
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB TREINOS (V2) — laboratório experimental, isolado das Recomendações ──
+// Usa /api/generate-recommendations-v2, que importa de workout-engine-v2.js.
+// Estado próprio (appState.recommendationsV2) para nunca interferir com o
+// dashboard principal (appState.recommendations).
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function analyzeAndRecommendV2() {
+  const ftp = getActiveFtp();
+  if (!ftp) {
+    showAlert('⚠️ Introduz o teu FTP antes de analisar.');
+    return;
+  }
+  const btn      = document.getElementById('btn-analyze-v2');
+  const duration = parseInt(document.getElementById('duration-select-v2').value);
+  btn.disabled   = true;
+
+  const progressBar   = document.getElementById('ai-progress-bar-v2');
+  const progressLabel = document.getElementById('ai-progress-label-v2');
+  const progressStep  = document.getElementById('ai-progress-step-v2');
+  const progressFill  = document.getElementById('ai-progress-fill-v2');
+  const grid          = document.getElementById('recommendations-grid-v2');
+
+  function setProgress(step, total, label) {
+    if (!progressBar) return;
+    progressBar.style.display = '';
+    progressLabel.textContent = label;
+    progressStep.textContent  = `${step} / ${total}`;
+    progressFill.style.width  = `${Math.round((step / total) * 100)}%`;
+  }
+  function clearProgress() {
+    if (!progressBar) return;
+    progressBar.style.display = 'none';
+    progressFill.style.width  = '0%';
+  }
+
+  if (grid && grid.children.length > 0) {
+    grid.style.opacity = '0.25';
+    grid.style.pointerEvents = 'none';
+  }
+
+  try {
+    setProgress(1, 1, 'A gerar treinos (motor experimental v2)...');
+
+    const res  = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        athleteData:    { ...(appState.athleteData||{}), ftp },
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration,
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  appState.wellnessData || null
+      })
+    });
+
+    setProgress(1, 1, 'A processar resultados...');
+    progressFill.style.width = '100%';
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações (v2)');
+    if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida (v2)');
+
+    appState.recommendationsV2 = data.recommendations;
+    appState.analiseV2         = data.analise || null;
+
+    updateRecommendationsUIV2();
+    showAlert(`✅ ${data.recommendations.length} treinos (v2) gerados com sucesso!`, 'success');
+  } catch(err) {
+    console.error('analyzeAndRecommendV2:', err);
+    showAlert('Erro (v2): ' + err.message);
+  } finally {
+    clearProgress();
+    if (grid) { grid.style.opacity = '1'; grid.style.pointerEvents = ''; }
+    btn.disabled = false;
+  }
+}
+
+function updateRecommendationsUIV2() {
+  const grid = document.getElementById('recommendations-grid-v2');
+  const recs = appState.recommendationsV2 || [];
+
+  if (!recs.length) {
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🧪</div><p>Escolhe a duração e clica em "Gerar Treinos (v2)"</p></div>`;
+    return;
+  }
+
+  const icons = {
+    recovery:'🔄', endurance:'📊', tempo:'🎵',
+    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
+    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
+  };
+
+  grid.innerHTML = recs.map(rec => buildWkCardV2(rec, icons)).join('');
+}
+
+function buildWkCardV2(rec, icons) {
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const miniViz = buildIntervalBars(rec, 26);
+
+  return `
+    <div class="wk-card" id="wk-card-v2-${rec.id}">
+      <div class="wk-main">
+        <div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
+          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
+        </div>
+        <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
+        <div class="wk-right">
+          <div class="wk-meta-row">
+            <div class="wk-tss">${rec.tss} TSS</div>
+            <div class="wk-dur">${rec.duration}min</div>
+          </div>
+          <div class="wk-btns">
+            <button class="wk-btn-zwo" onclick="downloadZWOV2(${rec.id})">📥 .zwo</button>
+            <button class="wk-btn-detail" id="wk-detail-btn-v2-${rec.id}" onclick="toggleWkDetailV2(${rec.id})">▼ Detalhes</button>
+          </div>
+        </div>
+      </div>
+      <div class="wk-detail" id="wk-detail-v2-${rec.id}">
+        <div class="wk-struct">${rec.description}</div>
+        ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
+        ${rec.explicacao_blocos ? `
+          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
+          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
+        <div class="wk-detail-btns">
+          <button class="wk-detail-btn-zwo" onclick="downloadZWOV2(${rec.id})">📥 Exportar .zwo</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toggleWkDetailV2(id) {
+  const detail = document.getElementById(`wk-detail-v2-${id}`);
+  const btn    = document.getElementById(`wk-detail-btn-v2-${id}`);
+  if (!detail || !btn) return;
+  const isOpen = detail.classList.contains('open');
+  detail.classList.toggle('open', !isOpen);
+  btn.classList.toggle('open', !isOpen);
+  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
+}
+
+function downloadZWOV2(workoutId) {
+  const workout = (appState.recommendationsV2||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino (v2) não encontrado'); return; }
+  if (!workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera novamente.'); return; }
+
+  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `${todayPrefix()}_v2_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  document.body.appendChild(a);
+  a.click();
+  URL.revokeObjectURL(url);
+  a.remove();
+  showAlert('✅ Ficheiro .zwo (v2) descarregado!', 'success');
+}
