@@ -28,9 +28,9 @@ const TIPO_GUIA = {
   },
   'Sweet Spot': {
     personalidade: 'A zona de maior eficiência — 88-94% FTP. Sessão com identidade própria, não uma repetição mecânica de blocos iguais.',
-    estrutura: 'Base de sweet spot sustentado, mas com 2-4 picos curtos (15-90seg) de intensidade mais alta (anaeróbico ou VO2max) intercalados dentro da sessão — nunca blocos de sweet spot todos exactamente iguais em sequência.',
+    estrutura: 'Base de sweet spot sustentado, combinada com PELO MENOS 3 zonas diferentes ao longo da sessão (ex: z4_sweetspot + z3_tempo + z7_vo2max + z8_anaerobic) — nunca apenas sweetspot+1 outra zona. Picos curtos (15-90seg) de intensidade mais alta intercalados, variando o padrão: por vezes um pico isolado, por vezes 2 picos consecutivos de intensidades diferentes (ex: 1 pico vo2max seguido de 1 pico anaeróbico mais curto), por vezes uma pequena escada a subir (tempo → sweetspot → pico).',
     aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, 3 degraus, total 8-10min.',
-    blocos_guia: 'Sequência de passos com duração total a preencher o tempo principal: secções de z4_sweetspot de 4-12min, interrompidas por 2-4 picos curtos de z7_vo2max ou z8_anaerobic (15-90seg cada). Pode incluir também 1 secção a z3_tempo no início ou fim para variar o ritmo. Nunca repetir o mesmo padrão de bloco 3+ vezes seguidas.',
+    blocos_guia: 'Sequência de passos com duração total a preencher o tempo principal: secções de z4_sweetspot de 4-12min, interrompidas por 3-5 picos curtos VARIADOS de z7_vo2max ou z8_anaerobic (15-90seg cada, intensidades diferentes entre si). Inclui obrigatoriamente pelo menos 1 secção a z3_tempo (transição/recuperação activa, não z1) para teres 3+ zonas na sessão. Considera 1 momento com 2 picos consecutivos de zonas diferentes sem voltar à base entre eles. Nunca repetir o mesmo padrão de bloco 3+ vezes seguidas.',
   },
   'Threshold': {
     personalidade: 'Trabalho directamente no limite do lactato. Blocos que exigem concentração total.',
@@ -52,9 +52,9 @@ const TIPO_GUIA = {
   },
   'Anaerobic': {
     personalidade: 'Potência explosiva acima do VO2max. Simula subidas explosivas do XCO — irregulares, nunca um metrónomo perfeito.',
-    estrutura: 'Esforços a z8_anaerobic de duração variável (não todos iguais), com recuperação que também varia (mais curta entre esforços próximos, mais longa a meio da sessão), e pode incluir uma secção de base a z3_tempo ou z4_sweetspot entre grupos de esforços para simular trechos de subida sustida.',
+    estrutura: 'Esforços a z8_anaerobic de duração variável (não todos iguais), com recuperação que também varia (mais curta entre esforços próximos, mais longa a meio da sessão). PELO MENOS 3 zonas diferentes na sessão: combina z8_anaerobic com secções de z3_tempo ou z4_sweetspot entre grupos de esforços (simulando trechos de subida sustida), e considera 1-2 picos de z9_sprint ou z7_vo2max para variar ainda mais a intensidade dos esforços (não todos exactamente ao mesmo nível). Inclui pelo menos 1 momento com 2 esforços intensos consecutivos (sem recuperação completa entre eles) para simular uma secção mais dura da subida.',
     aquecimento_nota: 'Aquecimento z1→z2→z3→z4 com 2-3 activações a z8 de 15-20seg. Total 10-12min.',
-    blocos_guia: 'Sequência de 6-10 esforços a z8_anaerobic (30seg-2min, durações que variam entre si), recuperações a z1_recovery entre 1-3min (também variáveis, não todas iguais). Considera agrupar os esforços em 2 blocos, com uma secção de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos.',
+    blocos_guia: 'Sequência de 6-10 esforços (a maioria z8_anaerobic, mas considera variar 1-2 para z9_sprint ou z7_vo2max), durações entre 30seg-2min que variam entre si, recuperações a z1_recovery entre 1-3min (também variáveis). Agrupa os esforços em 2-3 blocos, com secções de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos. Pelo menos um par de esforços deve ficar consecutivo com recuperação curta (<1min) entre eles.',
   },
   'Sprint': {
     personalidade: 'Sprints neuromusculares máximos. Qualidade > quantidade.',
