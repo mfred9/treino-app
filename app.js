@@ -458,7 +458,7 @@ function updateRecommendationsUI() {
 
   if (!recs.length) {
     dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Analisar" para ver o treino recomendado</div></div>`;
-    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Analisar e Sugerir Treinos"</p></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Treinos"</p></div>`;
     return;
   }
 
@@ -2461,4 +2461,134 @@ function downloadZWOV2(workoutId) {
   URL.revokeObjectURL(url);
   a.remove();
   showAlert('✅ Ficheiro .zwo (v2) descarregado!', 'success');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── PROMPT IA EXTERNA — copia para clipboard um prompt completo com os
+//    últimos 15 dias de treinos, dados de forma e wellness para colar
+//    em qualquer IA externa (ChatGPT, Gemini, Claude, etc.)
+// ═══════════════════════════════════════════════════════════════════════════
+function copiarPromptIA() {
+  const btn = document.getElementById('btn-prompt-ia');
+  const a   = appState.athleteData || {};
+  const ftp = getActiveFtp() || a.ftp || '—';
+
+  // Últimos 15 dias de treinos
+  const cutoff   = new Date();
+  cutoff.setDate(cutoff.getDate() - 15);
+  const treinos15 = (appState.workouts || [])
+    .filter(w => new Date(w.start_date_local) >= cutoff)
+    .sort((a, b) => new Date(a.start_date_local) - new Date(b.start_date_local));
+
+  // Formatar cada treino
+  const linhasTreino = treinos15.length === 0
+    ? '  (sem treinos registados nos últimos 15 dias)'
+    : treinos15.map(w => {
+        const data  = w.start_date_local ? w.start_date_local.slice(0, 10) : '—';
+        const tipo  = w.type || w.sport_type || '—';
+        const dur   = w.moving_time
+          ? `${Math.round(w.moving_time / 60)}min`
+          : '—';
+        const np    = w.icu_weighted_avg_watts > 0
+          ? `${Math.round(w.icu_weighted_avg_watts)}W NP`
+          : '';
+        const tss   = w.icu_training_load > 0
+          ? `${Math.round(w.icu_training_load)} TSS`
+          : '';
+        const if_   = w.icu_intensity > 0
+          ? `IF ${(w.icu_intensity).toFixed(2)}`
+          : '';
+        const fc    = w.average_heartrate
+          ? `FC média ${Math.round(w.average_heartrate)}bpm`
+          : '';
+        const fcMax = w.max_heartrate
+          ? `/ máx ${Math.round(w.max_heartrate)}bpm`
+          : '';
+        const rpe   = w.perceived_exertion
+          ? `RPE ${w.perceived_exertion}/10`
+          : '';
+        const nome  = w.name ? ` — "${w.name}"` : '';
+
+        const detalhes = [np, tss, if_, fc + (fc ? fcMax : ''), rpe]
+          .filter(Boolean).join(', ');
+
+        return `  • ${data} | ${tipo}${nome} | ${dur}${detalhes ? ' | ' + detalhes : ''}`;
+      }).join('\n');
+
+  // Dados de forma
+  const ctl = a.ctl != null ? Math.round(a.ctl) : '—';
+  const atl = a.atl != null ? Math.round(a.atl) : '—';
+  const tsb = a.tsb != null ? Math.round(a.tsb) : '—';
+
+  // Wellness Zepp
+  const w = appState.wellnessData;
+  let wellnessStr = '';
+  if (w) {
+    const linhas = [];
+    if (w.sleepSecs)       linhas.push(`  • Sono: ${Math.floor(w.sleepSecs/3600)}h${Math.round((w.sleepSecs%3600)/60)}min`);
+    if (w.sleepScore)      linhas.push(`  • Score de sono: ${w.sleepScore}/100`);
+    if (w.hrv)             linhas.push(`  • HRV: ${w.hrv}`);
+    if (w.restingHR)       linhas.push(`  • FC repouso: ${w.restingHR} bpm`);
+    if (w.fatigue != null) linhas.push(`  • Fadiga: ${w.fatigue}%`);
+    if (linhas.length > 0) wellnessStr = `\n## WELLNESS (última leitura Zepp)\n${linhas.join('\n')}`;
+  }
+
+  // Data de hoje
+  const hoje = new Date().toLocaleDateString('pt-PT', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+  const prompt = `Responde em português europeu.
+
+És um treinador especialista em ciclismo XCO MTB (Cross-Country Olímpico). Analisa os dados de treino abaixo e dá-me uma análise detalhada do meu estado actual de forma, fadiga e recuperação, com recomendações concretas para os próximos dias.
+
+## DADOS DO ATLETA
+  • Data de hoje: ${hoje}
+  • FTP actual: ${ftp}W
+  • CTL (fitness, 42 dias): ${ctl}
+  • ATL (fadiga, 7 dias): ${atl}
+  • TSB (forma = CTL − ATL): ${tsb}${tsb !== '—' ? (tsb > 10 ? ' ✅ Forma positiva' : tsb < -10 ? ' ⚠️ Fadiga acumulada' : ' ➡️ Neutro') : ''}
+${wellnessStr}
+
+## TREINOS DOS ÚLTIMOS 15 DIAS
+${linhasTreino}
+
+## O QUE PRECISO QUE ANALISES
+1. Estado actual de fadiga e recuperação (com base no TSB e padrão de treinos)
+2. Qualidade e distribuição dos treinos (zonas, intensidade, volume)
+3. Pontos fortes e lacunas no treino recente
+4. Recomendações concretas para os próximos 7 dias (dias de treino, tipo de treino, dias de descanso)
+5. Algum risco que vejas (overtraining, falta de volume, etc.)
+
+Sê directo e específico. Usa os dados concretos na tua análise.`;
+
+  // Copiar para clipboard
+  navigator.clipboard.writeText(prompt)
+    .then(() => {
+      if (btn) {
+        const original = btn.innerHTML;
+        btn.innerHTML  = '✅ Copiado para clipboard!';
+        btn.style.borderColor = 'var(--orange)';
+        btn.style.color = 'var(--orange)';
+        setTimeout(() => {
+          btn.innerHTML  = original;
+          btn.style.borderColor = '';
+          btn.style.color = '';
+        }, 2500);
+      }
+    })
+    .catch(() => {
+      // Fallback para browsers mais antigos
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      ta.style.position = 'fixed';
+      ta.style.opacity  = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      if (btn) {
+        const original = btn.innerHTML;
+        btn.innerHTML  = '✅ Copiado!';
+        setTimeout(() => { btn.innerHTML = original; }, 2500);
+      }
+    });
 }
