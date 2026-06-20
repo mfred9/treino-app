@@ -2592,3 +2592,82 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
       }
     });
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB IDEIAS — backlog de melhorias futuras, numeradas e com estado ──────
+// ═══════════════════════════════════════════════════════════════════════════
+const IDEIAS = [
+  {
+    num: 1,
+    titulo: 'Consolidar motor v2 no principal',
+    desc: 'Quando os 9 tipos da tab Treinos (v2) estiverem validados como cativantes, migrar workout-engine-v2.js para substituir o workout-engine.js principal e eliminar a duplicação (2 motores, 2 endpoints).',
+    estado: 'pendente'
+  },
+  {
+    num: 2,
+    titulo: '1 treino sugerido + 8 rascunhos locais',
+    desc: 'Ao analisar, gerar via IA apenas o treino recomendado pelo TSB/CTL/ATL. Os outros 8 tipos ficam como "rascunho" com valores estimados localmente (fórmulas fixas, sem IA). Cada rascunho tem um botão "Criar" que só aí chama a IA para gerar a estrutura rica. Reduz chamadas de API.',
+    estado: 'pendente'
+  },
+  {
+    num: 3,
+    titulo: 'Tab Feedback de treinos',
+    desc: 'Nova tab com dropdown para escolher entre treinos REALIZADOS (Intervals.icu) e treinos GERADOS pela app, ambos com perguntas de escolha múltipla próprias. Alerta visual para pendentes por responder.',
+    estado: 'pendente',
+    notas: [
+      'Perguntas para REALIZADOS: sensação geral (fácil/equilibrado/difícil), cumpriu a estrutura (sim/parcial/não), como ficaste depois (recuperado/cansado/esgotado), duração adequada (curto/bem/longo), momento mais difícil (texto livre opcional)',
+      'Perguntas para GERADOS: estrutura interessante/variada (sim/neutro/monótono), intensidade adequada (sim/fácil/intenso), usarias este treino (sim/talvez/não), combinação de zonas coerente (sim/estranha/não percebi), explicação do treinador fez sentido (sim/confusa/não li)',
+      'LEMBRAR MAIS TARDE: decidir como o feedback acumulado deve influenciar o prompt das próximas gerações (ex: resumo automático "últimos 3 anaeróbicos avaliados como demasiado intensos")'
+    ]
+  },
+  {
+    num: 4,
+    titulo: 'Guardar correcções de RC manualmente (Redis)',
+    desc: 'Visto que o Intervals.icu não aceita override de average_heartrate/max_heartrate via API, guardar a correcção do Fred no nosso próprio Redis (por activityId) e usar esse valor corrigido nos prompts da IA, sem tentar alterar o Intervals.icu.',
+    estado: 'pendente',
+    notas: [
+      'LIMITES CONFIRMADOS (pesquisa Jun/2026): plano gratuito Upstash = 256MB armazenamento + 500.000 comandos/mês. Não há limite de "dias" — depende só do espaço usado. Uma correcção simples {activityId, field, value} ocupa bytes, por isso o 256MB chega para milhares de registos sem problema.',
+      'RISCO DE COERÊNCIA (identificado pelo Fred): nunca dizer ao prompt um período fixo (ex: "últimos 30 dias") que não corresponda à garantia real dos dados guardados — gera falsas conclusões da IA. Solução: o prompt deve sempre indicar a janela REAL existente (ex: "9 correcções guardadas, a mais antiga de 12/06/2026"), nunca um número assumido.',
+      'DECISÃO: guardar por JANELA DE DIAS (não por nº fixo de treinos) — expiração automática via EXPIRE do Redis, mais coerente com TSB(7d)/CTL(42d) já usados na app. Janela escolhida: 30 DIAS.',
+    ]
+  },
+  {
+    num: 5,
+    titulo: 'Destacar visualmente treinos com RC corrigido',
+    desc: 'Na tabela "Últimos Treinos", a linha completa de um treino que tenha uma correcção de RC Médio/Máximo guardada (ver ideia #4) deve ficar com uma cor de fundo diferente, para ser imediatamente visível quais os dados que estão a ser usados nos prompts da IA são valores corrigidos manualmente em vez dos originais do Intervals.icu.',
+    estado: 'pendente'
+  },
+];
+
+const IDEIA_CORES = {
+  pendente: { bg: 'rgba(251,191,36,0.08)', border: 'rgba(251,191,36,0.4)', badge: '#fbbf24', label: '🟡 Por fazer' },
+  progresso: { bg: 'rgba(59,130,246,0.08)', border: 'rgba(59,130,246,0.4)', badge: '#3b82f6', label: '🔵 Em progresso' },
+  feito: { bg: 'rgba(74,222,128,0.08)', border: 'rgba(74,222,128,0.4)', badge: '#4ade80', label: '🟢 Feito' },
+};
+
+function renderIdeias() {
+  const grid = document.getElementById('ideias-grid');
+  if (!grid) return;
+
+  grid.innerHTML = IDEIAS.map(ideia => {
+    const cor = IDEIA_CORES[ideia.estado] || IDEIA_CORES.pendente;
+    const notasHtml = (ideia.notas || []).map(n => `<li style="margin-bottom:4px">${n}</li>`).join('');
+    return `
+      <div style="background:${cor.bg};border:1px solid ${cor.border};border-radius:10px;padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${cor.badge};font-weight:700">#${ideia.num}</span>
+          <span style="font-size:10px;color:${cor.badge};font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${cor.label}${ideia.versao ? ` · ${ideia.versao}` : ''}</span>
+        </div>
+        <div style="font-size:14px;font-weight:600;color:var(--ink);margin-bottom:6px">${ideia.titulo}</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.5">${ideia.desc}</div>
+        ${notasHtml ? `<ul style="margin-top:8px;padding-left:16px;font-size:11px;color:var(--muted2);line-height:1.5">${notasHtml}</ul>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// Renderizar ao trocar para a tab (hook simples, sem alterar switchTab existente)
+const _origSwitchTabIdeias = switchTab;
+switchTab = function(tab) {
+  _origSwitchTabIdeias(tab);
+  if (tab === 'ideias') renderIdeias();
+};
