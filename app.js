@@ -2310,6 +2310,19 @@ window.addEventListener('load', () => {
 // dashboard principal (appState.recommendations).
 // ═══════════════════════════════════════════════════════════════════════════
 
+// Mesma fórmula simples usada como fallback no backend (processAnalise) —
+// decide localmente qual o tipo recomendado, sem precisar de chamar a IA.
+function calcularTipoRecomendadoV2() {
+  const a   = appState.athleteData || {};
+  const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
+  if (tsb < -10) return 'Recovery';
+  if (tsb > 15)  return 'Threshold';
+  if (tsb > 5)   return 'Sweet Spot';
+  return 'Endurance';
+}
+
+const TIPOS_V2 = ['Recovery', 'Endurance', 'Tempo', 'Sweet Spot', 'Threshold', 'Over-Under', 'VO2 Max', 'Anaerobic', 'Sprint'];
+
 async function analyzeAndRecommendV2() {
   const ftp = getActiveFtp();
   if (!ftp) {
@@ -2324,7 +2337,7 @@ async function analyzeAndRecommendV2() {
   const progressLabel = document.getElementById('ai-progress-label-v2');
   const progressStep  = document.getElementById('ai-progress-step-v2');
   const progressFill  = document.getElementById('ai-progress-fill-v2');
-  const grid          = document.getElementById('recommendations-grid-v2');
+  const grid           = document.getElementById('recommendations-grid-v2');
 
   function setProgress(step, total, label) {
     if (!progressBar) return;
@@ -2345,9 +2358,26 @@ async function analyzeAndRecommendV2() {
   }
 
   try {
-    setProgress(1, 1, 'A gerar treinos (motor experimental v2)...');
+    const tipoRecomendado = calcularTipoRecomendadoV2();
+    const outrosTipos     = TIPOS_V2.filter(t => t !== tipoRecomendado);
 
-    const res  = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+    // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
+    setProgress(1, 2, 'A calcular rascunhos locais...');
+    const resDrafts = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' })
+    });
+    const dataDrafts = await resDrafts.json();
+    if (!resDrafts.ok) throw new Error(dataDrafts.error || 'Erro ao gerar rascunhos');
+
+    // Mostrar rascunhos já enquanto a IA gera o recomendado (feedback imediato)
+    appState.recommendationsV2 = dataDrafts.drafts.map((d, i) => ({ ...d, isDraft: true, id: i + 1 }));
+    updateRecommendationsUIV2();
+
+    // 2. Treino recomendado via IA — única chamada de IA neste fluxo
+    setProgress(2, 2, `A gerar o treino recomendado (${tipoRecomendado})...`);
+    const resRec = await fetch(`${API_BASE}/generate-recommendations-v2`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2356,22 +2386,19 @@ async function analyzeAndRecommendV2() {
         duration,
         model:         selectedModel,
         provider:      selectedProvider,
-        wellnessData:  appState.wellnessData || null
+        wellnessData:  appState.wellnessData || null,
+        tipoUnico:     tipoRecomendado
       })
     });
+    const dataRec = await resRec.json();
+    if (!resRec.ok) throw new Error(dataRec.error || 'Erro ao gerar treino recomendado');
 
-    setProgress(1, 1, 'A processar resultados...');
-    progressFill.style.width = '100%';
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações (v2)');
-    if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida (v2)');
-
-    appState.recommendationsV2 = data.recommendations;
-    appState.analiseV2         = data.analise || null;
+    const recomendado = { ...dataRec.recommendation, isRecomendado: true };
+    appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
+      .map((r, i) => ({ ...r, id: i + 1 })); // IDs únicos após juntar rascunhos + recomendado
 
     updateRecommendationsUIV2();
-    showAlert(`✅ ${data.recommendations.length} treinos (v2) gerados com sucesso!`, 'success');
+    showAlert(`✅ Treino recomendado (${tipoRecomendado}) gerado! Os restantes 8 ficam como rascunho — clica "Criar" para os gerar via IA.`, 'success');
   } catch(err) {
     console.error('analyzeAndRecommendV2:', err);
     showAlert('Erro (v2): ' + err.message);
@@ -2379,6 +2406,49 @@ async function analyzeAndRecommendV2() {
     clearProgress();
     if (grid) { grid.style.opacity = '1'; grid.style.pointerEvents = ''; }
     btn.disabled = false;
+  }
+}
+
+// Botão "Criar" de um rascunho — chama a IA só para aquele tipo específico
+async function criarTreinoV2(tipo, btnEl) {
+  const ftp = getActiveFtp();
+  if (!ftp) { showAlert('⚠️ Introduz o teu FTP antes de criar.'); return; }
+  const duration = parseInt(document.getElementById('duration-select-v2').value);
+
+  const originalText = btnEl.textContent;
+  btnEl.disabled   = true;
+  btnEl.textContent = '⏳ A criar...';
+
+  try {
+    const res = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        athleteData:    { ...(appState.athleteData||{}), ftp },
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration,
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  appState.wellnessData || null,
+        tipoUnico:     tipo
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao criar treino');
+
+    const idx = (appState.recommendationsV2 || []).findIndex(r => r.title === tipo);
+    if (idx >= 0) {
+      const idOriginal = appState.recommendationsV2[idx].id;
+      appState.recommendationsV2[idx] = { ...data.recommendation, id: idOriginal };
+    }
+
+    updateRecommendationsUIV2();
+    showAlert(`✅ ${tipo} criado!`, 'success');
+  } catch(err) {
+    console.error('criarTreinoV2:', err);
+    showAlert('Erro ao criar: ' + err.message);
+    btnEl.disabled   = false;
+    btnEl.textContent = originalText;
   }
 }
 
@@ -2401,14 +2471,39 @@ function updateRecommendationsUIV2() {
 }
 
 function buildWkCardV2(rec, icons) {
-  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const fallbackNote   = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const recomendadoTag = rec.isRecomendado ? `<span class="fallback-badge" style="background:rgba(74,222,128,0.15);color:#4ade80;border-color:rgba(74,222,128,0.4)">⭐ Recomendado</span>` : '';
   const miniViz = buildIntervalBars(rec, 26);
+
+  if (rec.isDraft) {
+    // Card "rascunho" — valores estimados localmente, sem IA ainda. Botão
+    // "Criar" chama a IA só para este tipo específico (ver ideia #2).
+    return `
+      <div class="wk-card" id="wk-card-v2-${rec.id}" style="opacity:0.7;border-style:dashed">
+        <div class="wk-main">
+          <div>
+            <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} <span class="fallback-badge" style="background:rgba(148,163,184,0.15);color:#94a3b8;border-color:rgba(148,163,184,0.3)">📝 rascunho</span></div>
+            <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W (estimado)</div>
+          </div>
+          <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
+          <div class="wk-right">
+            <div class="wk-meta-row">
+              <div class="wk-tss">${rec.tss} TSS</div>
+              <div class="wk-dur">${rec.duration}min</div>
+            </div>
+            <div class="wk-btns">
+              <button class="wk-btn-zwo" onclick="criarTreinoV2('${rec.title}', this)">✨ Criar</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
 
   return `
     <div class="wk-card" id="wk-card-v2-${rec.id}">
       <div class="wk-main">
         <div>
-          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${recomendadoTag}${fallbackNote}</div>
           <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
         </div>
         <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
@@ -2607,7 +2702,7 @@ const IDEIAS = [
     num: 2,
     titulo: '1 treino sugerido + 8 rascunhos locais',
     desc: 'Ao analisar, gerar via IA apenas o treino recomendado pelo TSB/CTL/ATL. Os outros 8 tipos ficam como "rascunho" com valores estimados localmente (fórmulas fixas, sem IA). Cada rascunho tem um botão "Criar" que só aí chama a IA para gerar a estrutura rica. Reduz chamadas de API.',
-    estado: 'pendente'
+    estado: 'progresso'
   },
   {
     num: 3,
@@ -2655,12 +2750,12 @@ function renderIdeias() {
     return `
       <div style="background:${cor.bg};border:1px solid ${cor.border};border-radius:10px;padding:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${cor.badge};font-weight:700">#${ideia.num}</span>
-          <span style="font-size:10px;color:${cor.badge};font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${cor.label}${ideia.versao ? ` · ${ideia.versao}` : ''}</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:${cor.badge};font-weight:700">#${ideia.num}</span>
+          <span style="font-size:12px;color:${cor.badge};font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${cor.label}${ideia.versao ? ` · ${ideia.versao}` : ''}</span>
         </div>
-        <div style="font-size:14px;font-weight:600;color:var(--ink);margin-bottom:6px">${ideia.titulo}</div>
-        <div style="font-size:12px;color:var(--muted);line-height:1.5">${ideia.desc}</div>
-        ${notasHtml ? `<ul style="margin-top:8px;padding-left:16px;font-size:11px;color:var(--muted2);line-height:1.5">${notasHtml}</ul>` : ''}
+        <div style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:6px">${ideia.titulo}</div>
+        <div style="font-size:14px;color:var(--muted);line-height:1.5">${ideia.desc}</div>
+        ${notasHtml ? `<ul style="margin-top:8px;padding-left:16px;font-size:13px;color:var(--muted2);line-height:1.5">${notasHtml}</ul>` : ''}
       </div>`;
   }).join('');
 }
