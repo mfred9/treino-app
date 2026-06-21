@@ -3041,12 +3041,14 @@ async function guardarFeedback(tipo, id) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ modo: 'save-feedback', tipo, id, respostas })
     });
-    if (!res.ok) throw new Error('Falha ao guardar');
+    let data = {};
+    try { data = await res.json(); } catch(_) {}
+    if (!res.ok) throw new Error(data.error || `Falha ao guardar (status ${res.status})`);
     showAlert('✅ Feedback guardado!');
     await carregarFeedback();
   } catch (err) {
     console.error('[feedback] erro ao guardar:', err);
-    showAlert('Erro ao guardar feedback. Tenta novamente.');
+    showAlert('Erro ao guardar feedback: ' + err.message);
   }
 }
 
