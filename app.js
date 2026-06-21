@@ -2363,6 +2363,8 @@ async function analyzeAndRecommendV2() {
 
     // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
     setProgress(1, 2, 'A calcular rascunhos locais...');
+    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' };
+    console.log('[DIAGNÓSTICO] Enviando para drafts:', JSON.stringify(bodyDrafts));
     const controllerDrafts = new AbortController();
     const timeoutDrafts = setTimeout(() => controllerDrafts.abort(), 15000); // 15s — modo drafts é local, não devia demorar
     let resDrafts;
@@ -2370,7 +2372,7 @@ async function analyzeAndRecommendV2() {
       resDrafts = await fetch(`${API_BASE}/generate-recommendations-v2`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' }),
+        body: JSON.stringify(bodyDrafts),
         signal: controllerDrafts.signal
       });
     } catch (fetchErr) {
