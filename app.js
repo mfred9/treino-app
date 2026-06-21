@@ -2899,7 +2899,7 @@ async function carregarFeedback() {
       const tss  = w.icu_training_load > 0 ? Math.round(w.icu_training_load) + ' TSS' : '';
       const nome = w.name || w.type || 'Treino';
       return `<div class="fb-pending-card" onclick="abrirFormRealizado('${w.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
-        <div style="font-size:22px;width:38px;height:38px;background:var(--paper3);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">🚴</div>
+        <div style="font-size:22px;width:38px;height:38px;background:rgba(59,130,246,0.12);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">🚴</div>
         <div style="flex:1;min-width:0">
           <div style="font-size:14px;font-weight:600">${nome}</div>
           <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">${data} · ${dur}${tss?' · '+tss:''}</div>
@@ -2910,9 +2910,9 @@ async function carregarFeedback() {
 
     const cardsGerados = fbState.pendentesGerados.map(item => {
       const w = item.workout;
-      const icon = FB_ICONS[w.type] || '🏋️';
+      const icon = FB_ICONS[w.type] || '🤖';
       return `<div class="fb-pending-card" onclick="abrirFormGerado('${item.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
-        <div style="font-size:22px;width:38px;height:38px;background:var(--paper3);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
+        <div style="font-size:22px;width:38px;height:38px;background:rgba(232,93,4,0.12);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
         <div style="flex:1;min-width:0">
           <div style="font-size:14px;font-weight:600">${w.title}</div>
           <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">Gerado · ${w.duration}min · ${w.tss} TSS</div>
@@ -3015,8 +3015,10 @@ function selecionarFbOpcao(el) {
   const q = el.dataset.q;
   document.querySelectorAll(`.fb-option-btn[data-q="${q}"]`).forEach(btn => {
     btn.style.borderColor = 'var(--border)'; btn.style.background = 'var(--paper)'; btn.style.color = 'var(--muted)'; btn.style.fontWeight = '500';
+    btn.removeAttribute('data-selected');
   });
   el.style.borderColor = 'var(--orange)'; el.style.background = 'rgba(232,93,4,0.08)'; el.style.color = 'var(--orange)'; el.style.fontWeight = '600';
+  el.setAttribute('data-selected', 'true');
 }
 
 async function guardarFeedback(tipo, id) {
@@ -3027,7 +3029,7 @@ async function guardarFeedback(tipo, id) {
       const val = document.getElementById(`fb-q-${p.id}`)?.value?.trim();
       if (val) respostas[p.id] = val;
     } else {
-      const selecionado = document.querySelector(`.fb-option-btn[data-q="${p.id}"][style*="rgba(232,93,4"]`);
+      const selecionado = document.querySelector(`.fb-option-btn[data-q="${p.id}"][data-selected="true"]`);
       if (!selecionado) { showAlert(`Por favor responde a: "${p.texto}"`); return; }
       respostas[p.id] = selecionado.dataset.v;
     }
