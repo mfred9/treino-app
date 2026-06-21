@@ -2431,6 +2431,8 @@ async function analyzeAndRecommendV2() {
     appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
       .map((r, i) => ({ ...r, id: i + 1 })); // IDs únicos após juntar rascunhos + recomendado
 
+    registarTreinoParaFeedback(recomendado); // ideia #3 — disponibiliza para avaliação
+
     updateRecommendationsUIV2();
     showAlert(`✅ Treino recomendado (${tipoRecomendado}) gerado! Os restantes 8 ficam como rascunho — clica "Criar" para os gerar via IA.`, 'success');
   } catch(err) {
@@ -2475,6 +2477,8 @@ async function criarTreinoV2(tipo, btnEl) {
       const idOriginal = appState.recommendationsV2[idx].id;
       appState.recommendationsV2[idx] = { ...data.recommendation, id: idOriginal };
     }
+
+    registarTreinoParaFeedback(data.recommendation); // ideia #3 — disponibiliza para avaliação
 
     updateRecommendationsUIV2();
     showAlert(`✅ ${tipo} criado!`, 'success');
@@ -2742,10 +2746,12 @@ const IDEIAS = [
     num: 3,
     titulo: 'Tab Feedback de treinos',
     desc: 'Nova tab com dropdown para escolher entre treinos REALIZADOS (Intervals.icu) e treinos GERADOS pela app, ambos com perguntas de escolha múltipla próprias. Alerta visual para pendentes por responder.',
-    estado: 'pendente',
+    estado: 'progresso',
     notas: [
-      'Perguntas para REALIZADOS: sensação geral (fácil/equilibrado/difícil), cumpriu a estrutura (sim/parcial/não), como ficaste depois (recuperado/cansado/esgotado), duração adequada (curto/bem/longo), momento mais difícil (texto livre opcional)',
-      'Perguntas para GERADOS: estrutura interessante/variada (sim/neutro/monótono), intensidade adequada (sim/fácil/intenso), usarias este treino (sim/talvez/não), combinação de zonas coerente (sim/estranha/não percebi), explicação do treinador fez sentido (sim/confusa/não li)',
+      'PERGUNTAS CONFIRMADAS — REALIZADOS: sensação geral (fácil/equilibrado/difícil), cumpriu a estrutura (sim/parcial/não), como ficaste depois (recuperado/cansado/esgotado), duração adequada (curto/bem/longo), momento mais difícil (texto livre opcional)',
+      'PERGUNTAS CONFIRMADAS — GERADOS: estrutura interessante/variada (sim/neutro/monótono), intensidade adequada (sim/fácil/intenso), usarias este treino (sim/talvez/não), combinação de zonas coerente (sim/estranha/não percebi), explicação do treinador fez sentido (sim/confusa/não li)',
+      'ACESSO: dropdown na tab Feedback para escolher treino + a tab mostra automaticamente os pendentes ao abrir, sem precisar de escolher primeiro.',
+      'ARMAZENAMENTO: Redis (mesma base dos rascunhos/RC), persistente entre dispositivos.',
       'LEMBRAR MAIS TARDE: decidir como o feedback acumulado deve influenciar o prompt das próximas gerações (ex: resumo automático "últimos 3 anaeróbicos avaliados como demasiado intensos")'
     ]
   },
@@ -2765,6 +2771,21 @@ const IDEIAS = [
     titulo: 'Destacar visualmente treinos com RC corrigido',
     desc: 'Na tabela "Últimos Treinos", a linha completa de um treino que tenha uma correcção de RC Médio/Máximo guardada (ver ideia #4) deve ficar com uma cor de fundo diferente, para ser imediatamente visível quais os dados que estão a ser usados nos prompts da IA são valores corrigidos manualmente em vez dos originais do Intervals.icu.',
     estado: 'pendente'
+  },
+  {
+    num: 6,
+    titulo: 'Tab Receitas',
+    desc: 'Nova tab para o Fred inserir e consultar receitas (lista própria, fora do fluxo de treinos). Estrutura base: título, ingredientes, modo de preparação, e talvez categoria (pequeno-almoço, pré-treino, pós-treino, refeição normal).',
+    estado: 'pendente',
+    notas: [
+      'IDEIAS RELACIONADAS (a decidir quais incluir):',
+      '— Ligar receitas a contexto de treino: marcar uma receita como "pré-treino" ou "pós-treino" e sugerir automaticamente com base no TSS/duração do treino do dia (ex: treino intenso hoje → sugerir receita de recuperação com mais hidratos)',
+      '— Campo de macros por receita (hidratos/proteína/gordura, mesmo que estimados à mão) para cruzar com as necessidades calóricas de um dia de treino pesado',
+      '— Pesquisa/filtro por ingrediente ou categoria, já que a lista cresce com o tempo',
+      '— Marcar receitas favoritas para acesso rápido',
+      '— Campo de "tempo de preparação" para filtrar por receitas rápidas em dias de pouco tempo',
+      '— Possibilidade de duplicar/ajustar porções (similar ao componente recipe_display já usado noutros contextos)',
+    ]
   },
 ];
 
@@ -2807,4 +2828,236 @@ const _origSwitchTabIdeias = switchTab;
 switchTab = function(tab) {
   _origSwitchTabIdeias(tab);
   if (tab === 'ideias') renderIdeias();
+  if (tab === 'feedback') carregarFeedback();
 };
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB FEEDBACK — avaliar treinos realizados e gerados (ideia #3) ─────────
+// ═══════════════════════════════════════════════════════════════════════════
+
+const FB_PERGUNTAS_REALIZADO = [
+  { id: 'sensacao',   texto: 'Como foi a sensação geral?', opcoes: ['Fácil', 'Equilibrado', 'Difícil'] },
+  { id: 'estrutura',  texto: 'Conseguiste cumprir a estrutura como planeado?', opcoes: ['Sim', 'Parcialmente', 'Não, tive de cortar'] },
+  { id: 'recuperacao',texto: 'Como ficaste depois?', opcoes: ['Recuperado', 'Cansado normal', 'Esgotado'] },
+  { id: 'duracao',    texto: 'A duração pareceu-te adequada?', opcoes: ['Curto demais', 'Bem', 'Longo demais'] },
+  { id: 'momento_dificil', texto: 'Momento mais difícil (opcional)', tipo: 'texto' }
+];
+
+const FB_PERGUNTAS_GERADO = [
+  { id: 'estrutura_variada', texto: 'A estrutura pareceu-te interessante e variada?', opcoes: ['Sim, gostei', 'Neutro', 'Monótono'] },
+  { id: 'intensidade',       texto: 'A intensidade pareceu-te adequada?', opcoes: ['Sim', 'Demasiado fácil', 'Demasiado intenso'] },
+  { id: 'usarias',           texto: 'Usarias este treino?', opcoes: ['Sim', 'Talvez, com ajustes', 'Não'] },
+  { id: 'zonas_coerentes',   texto: 'A combinação de zonas fez sentido?', opcoes: ['Sim', 'Estranha', 'Não percebi'] },
+  { id: 'explicacao',        texto: 'A explicação do treinador fez sentido?', opcoes: ['Sim', 'Confusa', 'Não li'] }
+];
+
+const FB_ICONS = { recovery:'🔄', endurance:'📊', tempo:'🎵', sweetspot:'🎯', threshold:'💪', overunder:'🔀', vo2max:'⚡', anaerobic:'🚀', sprint:'💥' };
+
+let fbState = { pendentesGerados: [], feedbackGeradoDado: {}, feedbackRealizadoDado: {}, formAberto: null };
+
+async function carregarFeedback() {
+  const realizados14d = (appState.workouts || []).filter(w => {
+    const d = new Date(w.start_date_local);
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 14);
+    return d >= cutoff;
+  });
+  const activityIds = realizados14d.map(w => w.id).filter(Boolean).join(',');
+
+  try {
+    const res = await fetch(`${API_BASE}/feedback?activityIds=${encodeURIComponent(activityIds)}`);
+    const data = await res.json();
+    fbState.pendentesGerados      = data.pendentesGerados || [];
+    fbState.feedbackGeradoDado    = data.feedbackGeradoDado || {};
+    fbState.feedbackRealizadoDado = data.feedbackRealizadoDado || {};
+  } catch (err) {
+    console.error('[feedback] erro ao carregar:', err);
+    fbState.pendentesGerados = []; fbState.feedbackGeradoDado = {}; fbState.feedbackRealizadoDado = {};
+  }
+
+  const pendentesRealizados = realizados14d.filter(w => !fbState.feedbackRealizadoDado[w.id]);
+
+  // Contadores
+  document.getElementById('fb-count-realizados').textContent = pendentesRealizados.length;
+  document.getElementById('fb-count-gerados').textContent    = fbState.pendentesGerados.length;
+
+  // Badge na tab
+  const badge = document.getElementById('feedback-pendentes-badge');
+  const totalPendentes = pendentesRealizados.length + fbState.pendentesGerados.length;
+  if (badge) {
+    if (totalPendentes > 0) { badge.textContent = ` (${totalPendentes})`; badge.style.display = 'inline'; }
+    else { badge.style.display = 'none'; }
+  }
+
+  // Lista automática de pendentes
+  const list = document.getElementById('fb-pendentes-list');
+  if (totalPendentes === 0) {
+    list.innerHTML = `<div style="text-align:center;padding:24px 12px;color:var(--muted);font-size:13px">✅ Sem treinos pendentes de avaliação.</div>`;
+  } else {
+    const cardsRealizados = pendentesRealizados.map(w => {
+      const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+      const dur  = w.moving_time ? Math.round(w.moving_time/60) + 'min' : '—';
+      const tss  = w.icu_training_load > 0 ? Math.round(w.icu_training_load) + ' TSS' : '';
+      const nome = w.name || w.type || 'Treino';
+      return `<div class="fb-pending-card" onclick="abrirFormRealizado('${w.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:22px;width:38px;height:38px;background:var(--paper3);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">🚴</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600">${nome}</div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">${data} · ${dur}${tss?' · '+tss:''}</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:rgba(59,130,246,0.12);color:#3b82f6;text-transform:uppercase">Realizado</div>
+      </div>`;
+    }).join('');
+
+    const cardsGerados = fbState.pendentesGerados.map(item => {
+      const w = item.workout;
+      const icon = FB_ICONS[w.type] || '🏋️';
+      return `<div class="fb-pending-card" onclick="abrirFormGerado('${item.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:22px;width:38px;height:38px;background:var(--paper3);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600">${w.title}</div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">Gerado · ${w.duration}min · ${w.tss} TSS</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:rgba(232,93,4,0.12);color:var(--orange);text-transform:uppercase">Gerado</div>
+      </div>`;
+    }).join('');
+
+    list.innerHTML = cardsRealizados + cardsGerados;
+  }
+
+  // Dropdown
+  const dropdown = document.getElementById('fb-dropdown');
+  let opts = '<option value="">📋 Selecionar treino...</option>';
+  if (realizados14d.length > 0) {
+    opts += '<optgroup label="Realizados">';
+    realizados14d.forEach(w => {
+      const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+      const jaAvaliado = fbState.feedbackRealizadoDado[w.id] ? ' ✅' : '';
+      opts += `<option value="realizado:${w.id}">${data} · ${w.name || w.type}${jaAvaliado}</option>`;
+    });
+    opts += '</optgroup>';
+  }
+  const geradosTodos = [...fbState.pendentesGerados, ...Object.keys(fbState.feedbackGeradoDado).map(id => ({ id, workout: null, feedback: fbState.feedbackGeradoDado[id] }))];
+  if (geradosTodos.length > 0) {
+    opts += '<optgroup label="Gerados">';
+    fbState.pendentesGerados.forEach(item => {
+      opts += `<option value="gerado:${item.id}">${item.workout.title}</option>`;
+    });
+    opts += '</optgroup>';
+  }
+  dropdown.innerHTML = opts;
+
+  document.getElementById('fb-form-container').innerHTML = '';
+  fbState.formAberto = null;
+}
+
+function abrirFeedbackDropdown() {
+  const val = document.getElementById('fb-dropdown').value;
+  if (!val) return;
+  const [tipo, id] = val.split(':');
+  if (tipo === 'realizado') abrirFormRealizado(id);
+  else if (tipo === 'gerado') abrirFormGerado(id);
+}
+
+function abrirFormRealizado(activityId) {
+  const w = (appState.workouts || []).find(x => String(x.id) === String(activityId));
+  if (!w) return;
+  fbState.formAberto = { tipo: 'realizado', id: activityId };
+  const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+  const dur  = w.moving_time ? Math.round(w.moving_time/60) + 'min' : '—';
+  renderFbForm({
+    icon: '🚴', titulo: w.name || w.type || 'Treino', sub: `${data} · ${dur}`,
+    perguntas: FB_PERGUNTAS_REALIZADO, tipo: 'realizado', id: activityId
+  });
+}
+
+function abrirFormGerado(workoutId) {
+  const item = fbState.pendentesGerados.find(x => String(x.id) === String(workoutId));
+  if (!item) return;
+  fbState.formAberto = { tipo: 'gerado', id: workoutId };
+  const w = item.workout;
+  renderFbForm({
+    icon: FB_ICONS[w.type] || '🏋️', titulo: w.title, sub: `Gerado · ${w.duration}min · ${w.tss} TSS`,
+    perguntas: FB_PERGUNTAS_GERADO, tipo: 'gerado', id: workoutId
+  });
+}
+
+function renderFbForm({ icon, titulo, sub, perguntas, tipo, id }) {
+  const container = document.getElementById('fb-form-container');
+  const blocos = perguntas.map(p => {
+    if (p.tipo === 'texto') {
+      return `<div class="question-block" style="margin-bottom:20px">
+        <div style="font-size:14px;font-weight:500;margin-bottom:10px">${p.texto}</div>
+        <input type="text" id="fb-q-${p.id}" placeholder="Escreve aqui (opcional)..." style="width:100%;background:var(--paper);border:1.5px solid var(--border);border-radius:9px;padding:10px 12px;font-size:13px;font-family:'Outfit',sans-serif;color:var(--ink)">
+      </div>`;
+    }
+    const opts = p.opcoes.map(o => `<div class="fb-option-btn" data-q="${p.id}" data-v="${o}" onclick="selecionarFbOpcao(this)" style="flex:1;min-width:90px;background:var(--paper);border:1.5px solid var(--border);border-radius:9px;padding:10px 8px;font-size:12.5px;text-align:center;color:var(--muted);font-weight:500;cursor:pointer">${o}</div>`).join('');
+    return `<div class="question-block" style="margin-bottom:20px">
+      <div style="font-size:14px;font-weight:500;margin-bottom:10px">${p.texto}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${opts}</div>
+    </div>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="section-label" style="font-size:13px">A avaliar</div>
+    <div style="background:var(--paper2);border:1px solid var(--border);border-radius:14px;padding:18px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+        <div style="font-size:20px">${icon}</div>
+        <div style="font-size:16px;font-weight:600">${titulo}</div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:18px;margin-top:2px">${sub}</div>
+      ${blocos}
+      <button onclick="guardarFeedback('${tipo}','${id}')" style="width:100%;background:var(--orange);color:white;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:600;margin-top:6px;font-family:'Outfit',sans-serif;cursor:pointer">Guardar feedback</button>
+    </div>`;
+  container.scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+
+function selecionarFbOpcao(el) {
+  const q = el.dataset.q;
+  document.querySelectorAll(`.fb-option-btn[data-q="${q}"]`).forEach(btn => {
+    btn.style.borderColor = 'var(--border)'; btn.style.background = 'var(--paper)'; btn.style.color = 'var(--muted)'; btn.style.fontWeight = '500';
+  });
+  el.style.borderColor = 'var(--orange)'; el.style.background = 'rgba(232,93,4,0.08)'; el.style.color = 'var(--orange)'; el.style.fontWeight = '600';
+}
+
+async function guardarFeedback(tipo, id) {
+  const perguntas = tipo === 'realizado' ? FB_PERGUNTAS_REALIZADO : FB_PERGUNTAS_GERADO;
+  const respostas = {};
+  for (const p of perguntas) {
+    if (p.tipo === 'texto') {
+      const val = document.getElementById(`fb-q-${p.id}`)?.value?.trim();
+      if (val) respostas[p.id] = val;
+    } else {
+      const selecionado = document.querySelector(`.fb-option-btn[data-q="${p.id}"][style*="rgba(232,93,4"]`);
+      if (!selecionado) { showAlert(`Por favor responde a: "${p.texto}"`); return; }
+      respostas[p.id] = selecionado.dataset.v;
+    }
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'save-feedback', tipo, id, respostas })
+    });
+    if (!res.ok) throw new Error('Falha ao guardar');
+    showAlert('✅ Feedback guardado!');
+    await carregarFeedback();
+  } catch (err) {
+    console.error('[feedback] erro ao guardar:', err);
+    showAlert('Erro ao guardar feedback. Tenta novamente.');
+  }
+}
+
+// Guardar um treino gerado no Redis (chamado quando "Criar" é clicado ou o
+// recomendado vem pronto) para poder aparecer depois como pendente de feedback.
+async function registarTreinoParaFeedback(workoutRec) {
+  try {
+    await fetch(`${API_BASE}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'save-workout', workoutId: `${workoutRec.type}-${Date.now()}`, workout: workoutRec })
+    });
+  } catch (err) {
+    console.error('[feedback] erro ao registar treino:', err);
+  }
+}

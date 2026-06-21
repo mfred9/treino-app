@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v81 - Dashboard Inteligente</title>
+<title>Treino App v82 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -817,7 +817,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v81</div>
+      <div class="header-title">TREINO <em>APP</em> v82</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -905,6 +905,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
   <button class="tab-btn" onclick="switchTab('treinos')">🧪 Treinos</button>
+  <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -1311,6 +1312,42 @@ footer {
     </div>
   </div> <!-- /tab-treinos -->
 
+  <!-- ══ TAB: FEEDBACK (avaliar treinos realizados e gerados) ══ -->
+  <div id="tab-feedback" class="tab-panel">
+    <div style="padding:18px 20px">
+
+      <div style="background:rgba(232,93,4,0.08);border:1px solid var(--orange-brd);border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:14px;color:var(--muted);line-height:1.6">
+        💬 <strong>Feedback de treinos.</strong> Avalia treinos realizados e gerados para ajudar a IA a aprender o que funciona melhor para ti.
+      </div>
+
+      <!-- RESUMO DE PENDENTES -->
+      <div style="display:flex;gap:8px;margin-bottom:18px">
+        <div style="flex:1;background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;text-align:center">
+          <div id="fb-count-realizados" style="font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:600;color:var(--orange)">0</div>
+          <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-top:2px">Realizados</div>
+        </div>
+        <div style="flex:1;background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;text-align:center">
+          <div id="fb-count-gerados" style="font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:600;color:var(--orange)">0</div>
+          <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-top:2px">Gerados</div>
+        </div>
+      </div>
+
+      <!-- LISTA AUTOMÁTICA DE PENDENTES -->
+      <div class="section-label" style="font-size:13px">Por avaliar</div>
+      <div id="fb-pendentes-list" style="margin-bottom:18px"></div>
+
+      <!-- DROPDOWN PARA ACESSO MANUAL -->
+      <div class="section-label" style="font-size:13px">Ou escolhe um treino específico</div>
+      <select id="fb-dropdown" onchange="abrirFeedbackDropdown()" style="width:100%;background:var(--paper2);border:1px solid var(--border);border-radius:9px;padding:11px 12px;font-size:13px;color:var(--ink);font-family:'Outfit',sans-serif;margin-bottom:18px">
+        <option value="">📋 Selecionar treino...</option>
+      </select>
+
+      <!-- FORMULÁRIO ACTIVO -->
+      <div id="fb-form-container"></div>
+
+    </div>
+  </div> <!-- /tab-feedback -->
+
   <!-- ══ TAB: IDEIAS (backlog de melhorias futuras) ══ -->
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
@@ -1339,11 +1376,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v81 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v82 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v81"></script>
+<script src="app.js?v82"></script>
 </body>
 </html>
