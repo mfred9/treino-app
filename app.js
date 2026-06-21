@@ -2363,13 +2363,29 @@ async function analyzeAndRecommendV2() {
 
     // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
     setProgress(1, 2, 'A calcular rascunhos locais...');
-    const resDrafts = await fetch(`${API_BASE}/generate-recommendations-v2`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' })
-    });
-    const dataDrafts = await resDrafts.json();
-    if (!resDrafts.ok) throw new Error(dataDrafts.error || 'Erro ao gerar rascunhos');
+    const controllerDrafts = new AbortController();
+    const timeoutDrafts = setTimeout(() => controllerDrafts.abort(), 15000); // 15s — modo drafts é local, não devia demorar
+    let resDrafts;
+    try {
+      resDrafts = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' }),
+        signal: controllerDrafts.signal
+      });
+    } catch (fetchErr) {
+      if (fetchErr.name === 'AbortError') throw new Error('Tempo esgotado a calcular rascunhos (15s). Verifica a ligação ou tenta novamente.');
+      throw new Error('Falha de rede ao calcular rascunhos: ' + fetchErr.message);
+    } finally {
+      clearTimeout(timeoutDrafts);
+    }
+    let dataDrafts;
+    try {
+      dataDrafts = await resDrafts.json();
+    } catch (parseErr) {
+      throw new Error(`Resposta inválida do servidor (status ${resDrafts.status}). Tenta novamente.`);
+    }
+    if (!resDrafts.ok) throw new Error(dataDrafts.error || `Erro ao gerar rascunhos (status ${resDrafts.status})`);
 
     // Mostrar rascunhos já enquanto a IA gera o recomendado (feedback imediato)
     appState.recommendationsV2 = dataDrafts.drafts.map((d, i) => ({ ...d, isDraft: true, id: i + 1 }));
@@ -2377,21 +2393,37 @@ async function analyzeAndRecommendV2() {
 
     // 2. Treino recomendado via IA — única chamada de IA neste fluxo
     setProgress(2, 2, `A gerar o treino recomendado (${tipoRecomendado})...`);
-    const resRec = await fetch(`${API_BASE}/generate-recommendations-v2`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        athleteData:    { ...(appState.athleteData||{}), ftp },
-        recentWorkouts: (appState.workouts||[]).slice(0,14),
-        duration,
-        model:         selectedModel,
-        provider:      selectedProvider,
-        wellnessData:  appState.wellnessData || null,
-        tipoUnico:     tipoRecomendado
-      })
-    });
-    const dataRec = await resRec.json();
-    if (!resRec.ok) throw new Error(dataRec.error || 'Erro ao gerar treino recomendado');
+    const controllerRec = new AbortController();
+    const timeoutRec = setTimeout(() => controllerRec.abort(), 60000); // 60s — chamada real à IA, pode demorar mais
+    let resRec;
+    try {
+      resRec = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          athleteData:    { ...(appState.athleteData||{}), ftp },
+          recentWorkouts: (appState.workouts||[]).slice(0,14),
+          duration,
+          model:         selectedModel,
+          provider:      selectedProvider,
+          wellnessData:  appState.wellnessData || null,
+          tipoUnico:     tipoRecomendado
+        }),
+        signal: controllerRec.signal
+      });
+    } catch (fetchErr) {
+      if (fetchErr.name === 'AbortError') throw new Error('Tempo esgotado a gerar o treino recomendado (60s). Os rascunhos já estão visíveis — podes tentar novamente.');
+      throw new Error('Falha de rede ao gerar treino recomendado: ' + fetchErr.message);
+    } finally {
+      clearTimeout(timeoutRec);
+    }
+    let dataRec;
+    try {
+      dataRec = await resRec.json();
+    } catch (parseErr) {
+      throw new Error(`Resposta inválida do servidor (status ${resRec.status}). Os rascunhos já estão visíveis.`);
+    }
+    if (!resRec.ok) throw new Error(dataRec.error || `Erro ao gerar treino recomendado (status ${resRec.status})`);
 
     const recomendado = { ...dataRec.recommendation, isRecomendado: true };
     appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
@@ -2744,7 +2776,15 @@ function renderIdeias() {
   const grid = document.getElementById('ideias-grid');
   if (!grid) return;
 
-  grid.innerHTML = IDEIAS.map(ideia => {
+  const ORDEM_ESTADO = { progresso: 0, pendente: 1, feito: 2 };
+  const ideiasOrdenadas = [...IDEIAS].sort((a, b) => {
+    const oa = ORDEM_ESTADO[a.estado] ?? 1;
+    const ob = ORDEM_ESTADO[b.estado] ?? 1;
+    if (oa !== ob) return oa - ob;
+    return a.num - b.num; // dentro do mesmo estado, ordem numérica
+  });
+
+  grid.innerHTML = ideiasOrdenadas.map(ideia => {
     const cor = IDEIA_CORES[ideia.estado] || IDEIA_CORES.pendente;
     const notasHtml = (ideia.notas || []).map(n => `<li style="margin-bottom:4px">${n}</li>`).join('');
     return `
