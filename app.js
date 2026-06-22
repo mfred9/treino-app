@@ -2787,6 +2787,100 @@ const IDEIAS = [
       '— Possibilidade de duplicar/ajustar porções (similar ao componente recipe_display já usado noutros contextos)',
     ]
   },
+  {
+    num: 7,
+    titulo: 'Resumo Semanal automático',
+    desc: 'Todas as segundas-feiras, a app mostra um resumo da semana anterior: TSS total, treinos feitos, sensação média (do feedback), e uma frase gerada pela IA a comentar a semana.',
+    estado: 'pendente'
+  },
+  {
+    num: 8,
+    titulo: 'Alerta de destreino',
+    desc: 'Se passarem mais de 5 dias sem actividade registada no Intervals.icu, a app mostra um aviso subtil e sugere um treino de retoma leve.',
+    estado: 'pendente'
+  },
+  {
+    num: 9,
+    titulo: 'Modo Competição',
+    desc: 'Quando tens uma prova marcada, activas este modo com a data e a app ajusta automaticamente as sugestões de treino para um pico de forma nessa data, com redução de carga progressiva.',
+    estado: 'pendente'
+  },
+  {
+    num: 10,
+    titulo: 'Sugestão de hidratação/nutrição',
+    desc: 'Com base no TSS e duração do treino do dia, mostrar uma estimativa simples de necessidades de hidratação e hidratos de carbono. Ex: "~500ml/hora · ~60g HC".',
+    estado: 'pendente'
+  },
+  {
+    num: 11,
+    titulo: 'Registo de peso corporal',
+    desc: 'Inserir o peso manualmente (ou via Zepp se disponível) e acompanhar a evolução num gráfico simples. Cruzar com o TSS para ver padrões — semanas de carga alta tendem a reter água, semanas de recuperação o peso normaliza.',
+    estado: 'pendente'
+  },
+  {
+    num: 12,
+    titulo: 'Análise de cadência',
+    desc: 'Se o Intervals.icu tiver dados de cadência, mostrar a cadência média por zona de potência — útil para XCO onde a eficiência pedalar é crítica.',
+    estado: 'pendente'
+  },
+  {
+    num: 13,
+    titulo: 'Detecção automática de plateau',
+    desc: 'Se o FTP não evolui há X semanas e o CTL está estagnado, a IA detecta e sugere uma mudança de estímulo — ex: semana de choque, novo tipo de treino, redução de volume.',
+    estado: 'pendente'
+  },
+  {
+    num: 14,
+    titulo: 'Integração com previsão meteorológica',
+    desc: 'Com base na localização, mostrar a previsão do tempo para os próximos dias e sugerir se o treino é melhor fazer indoor (MyWhoosh) ou outdoor.',
+    estado: 'pendente'
+  },
+  {
+    num: 15,
+    titulo: 'Resumo mensal em linguagem natural',
+    desc: 'No fim de cada mês, a IA gera um parágrafo a resumir o mês: pontos fortes, pontos a melhorar, tendências observadas no feedback dado. Guardado para consulta futura.',
+    estado: 'pendente'
+  },
+  {
+    num: 16,
+    titulo: 'Perfil de atleta dinâmico',
+    desc: 'Uma página de perfil que agrega os dados chave: FTP actual, FTP máximo histórico, CTL máximo, tipo de treino preferido (baseado no feedback), pontos fortes e fracos detectados pela IA.',
+    estado: 'pendente'
+  },
+  {
+    num: 17,
+    titulo: 'Simulador de corrida',
+    desc: 'Com base no FTP e CTL actuais, estimar o tempo esperado num percurso XCO típico (ex: 1h30 com X metros de desnível), e comparar com simulações anteriores para ver a evolução.',
+    estado: 'pendente'
+  },
+  {
+    num: 18,
+    titulo: 'Relatório pré-prova',
+    desc: '3 dias antes de uma competição marcada (ver ideia #9 — Modo Competição), a IA gera um relatório personalizado: estado de forma actual, sugestões de activação, nutrição nos dias anteriores, e o que evitar.',
+    estado: 'pendente'
+  },
+  {
+    num: 19,
+    titulo: 'Análise de pontos fracos recorrentes',
+    desc: 'Com base no feedback acumulado (ideia #3), a IA identifica padrões negativos repetidos — ex: "nos últimos 2 meses, os treinos de threshold são sempre avaliados como esgotado depois". Sugere ajuste de intensidade ou volume.',
+    estado: 'pendente'
+  },
+  {
+    num: 20,
+    titulo: 'Treino por objectivo de corrida',
+    desc: 'Inserir as características de uma prova futura (distância, desnível, tipo de terreno) e a IA gera um bloco de treinos específico para preparar esse evento.',
+    estado: 'pendente'
+  },
+  {
+    num: 21,
+    titulo: 'Registo de equipamento (ProBikeGarage)',
+    desc: 'Integração com a API do ProBikeGarage para mostrar bicicletas e componentes instalados, quilometragem acumulada por componente, e alertas quando um componente se aproxima do limite de substituição.',
+    estado: 'pendente',
+    notas: [
+      'API usa bearer token — o Fred captura o token nas ferramentas de developer do browser enquanto usa o ProBikeGarage.',
+      'Repositório de referência para perceber a API: https://github.com/mfa/probikegarage-to-sqlite',
+    ]
+  },
 ];
 
 const IDEIA_CORES = {
@@ -2948,6 +3042,101 @@ async function carregarFeedback() {
 
   document.getElementById('fb-form-container').innerHTML = '';
   fbState.formAberto = null;
+
+  renderAvaliados(realizados14d);
+}
+
+function renderAvaliados(realizados14d) {
+  const section = document.getElementById('fb-avaliados-section');
+  const list    = document.getElementById('fb-avaliados-list');
+  if (!section || !list) return;
+
+  // Construir lista de avaliados: realizados + gerados, ordenados do mais recente
+  const itens = [];
+
+  // Realizados avaliados
+  (realizados14d || []).forEach(w => {
+    const fb = fbState.feedbackRealizadoDado[w.id];
+    if (!fb) return;
+    const data = w.start_date_local ? w.start_date_local.slice(0,10) : '';
+    itens.push({
+      tipo: 'realizado',
+      nome: w.name || w.type || 'Treino',
+      data,
+      dataDisplay: data ? data.split('-').reverse().join('/') : '—',
+      dur: w.moving_time ? Math.round(w.moving_time/60) + 'min' : '',
+      fb,
+      perguntas: FB_PERGUNTAS_REALIZADO
+    });
+  });
+
+  // Gerados avaliados
+  Object.entries(fbState.feedbackGeradoDado).forEach(([id, fb]) => {
+    const item = fbState.pendentesGerados.find(p => p.id === id);
+    const w = item ? item.workout : null;
+    itens.push({
+      tipo: 'gerado',
+      nome: w ? w.title : id,
+      data: fb.timestamp ? fb.timestamp.slice(0,10) : '',
+      dataDisplay: fb.timestamp ? fb.timestamp.slice(0,10).split('-').reverse().join('/') : '—',
+      dur: w ? w.duration + 'min' : '',
+      fb,
+      perguntas: FB_PERGUNTAS_GERADO
+    });
+  });
+
+  if (itens.length === 0) {
+    section.style.display = 'none';
+    return;
+  }
+
+  // Ordenar: mais recentes primeiro
+  itens.sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+  section.style.display = 'block';
+  list.innerHTML = itens.map((item, idx) => {
+    const isBadgeRealizado = item.tipo === 'realizado';
+    const badgeBg  = isBadgeRealizado ? 'rgba(59,130,246,0.12)' : 'rgba(232,93,4,0.12)';
+    const badgeCol = isBadgeRealizado ? '#3b82f6' : 'var(--orange)';
+    const badgeLabel = isBadgeRealizado ? 'Realizado' : 'Gerado';
+    const icon = isBadgeRealizado ? '🚴' : '🤖';
+
+    // Linhas de respostas
+    const linhasRespostas = item.perguntas.map(p => {
+      const resp = item.fb.respostas?.[p.id];
+      if (!resp) return '';
+      return `<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--muted)">${p.texto}</span>
+        <span style="font-weight:600;color:var(--ink);text-align:right;max-width:50%">${resp}</span>
+      </div>`;
+    }).filter(Boolean).join('');
+
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;overflow:hidden">
+      <div onclick="toggleAvaliadoCard(${idx})" style="padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:20px;width:36px;height:36px;background:${badgeBg};border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.nome}</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">${item.dataDisplay}${item.dur ? ' · ' + item.dur : ''}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:${badgeBg};color:${badgeCol};text-transform:uppercase">${badgeLabel}</div>
+          <div id="avaliado-chevron-${idx}" style="color:var(--muted);font-size:12px;transition:transform 0.2s">▼</div>
+        </div>
+      </div>
+      <div id="avaliado-detail-${idx}" style="display:none;padding:0 14px 12px 14px">
+        <div style="border-top:1px solid var(--border);padding-top:10px">${linhasRespostas || '<span style="font-size:12px;color:var(--muted)">Sem respostas registadas.</span>'}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleAvaliadoCard(idx) {
+  const detail  = document.getElementById(`avaliado-detail-${idx}`);
+  const chevron = document.getElementById(`avaliado-chevron-${idx}`);
+  if (!detail) return;
+  const aberto = detail.style.display !== 'none';
+  detail.style.display = aberto ? 'none' : 'block';
+  if (chevron) chevron.style.transform = aberto ? '' : 'rotate(180deg)';
 }
 
 function abrirFeedbackDropdown() {
