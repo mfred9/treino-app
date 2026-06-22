@@ -521,10 +521,10 @@ export function buildIntervals(workout, ftp) {
   });
 
   // Segmento principal — sequência livre de passos. Cada passo é classificado
-  // como 'recovery' se for z1_recovery, ou 'work' para qualquer outra zona
-  // (incluindo picos curtos de alta intensidade). Um passo pode também ser uma
-  // RAMPA (zonaInicial+zonaFinal em vez de zona única) — potência que sobe ou
-  // desce gradualmente ao longo da duração, em vez de constante.
+  // como 'recovery' se for z1_recovery, ou 'work' para qualquer outra zona.
+  // Excepção: em treinos do tipo 'Recovery', z1_recovery É o bloco principal,
+  // por isso classificamos como 'work' para a descrição fazer sentido.
+  const isRecoveryWorkout = workout.tipo === 'Recovery';
   workout.segmento_principal.forEach(passo => {
     if (passo.zonaInicial && passo.zonaFinal) {
       // Passo tipo ramp — guardar ftpInicial/ftpFinal; ftp médio usado para TSS/zona
@@ -541,7 +541,7 @@ export function buildIntervals(workout, ftp) {
       return;
     }
     const ftpPct = getZonePower(passo.zona);
-    const tipo   = passo.zona === 'z1_recovery' ? 'recovery' : 'work';
+    const tipo   = (passo.zona === 'z1_recovery' && !isRecoveryWorkout) ? 'recovery' : 'work';
     intervals.push({
       tipo, duracao: passo.duracao, ftp: ftpPct, power: Math.round(ftp * ftpPct / 100), zona: passo.zona,
       ...(passo.cadencia ? { cadencia: passo.cadencia } : {})
@@ -565,13 +565,15 @@ export function calcTSS(intervals) {
   return Math.round(intervals.reduce((s, i) => s + (i.duracao / 60) * Math.pow(i.ftp / 100, 2) * 100, 0));
 }
 
-// Formata duração para exibição: segundos quando <1min (ex: "10s"), inteiro
-// ou 1 decimal quando >=1min (ex: "5min", "4.5min") — evita resíduos de
-// arredondamento de ponto flutuante (ex: 4.67000000000000002).
+// Formata duração para exibição: segundos quando <1min (ex: "10s"), "Nmin"
+// quando inteiro, ou "Nmin Ss" quando fraccionário (ex: "2min 18s" em vez de
+// "2.3min") — evita resíduos de arredondamento de ponto flutuante.
 function fmtDur(min) {
   if (min < 1) return `${Math.round(min * 60)}s`;
-  const rounded = Math.round(min * 10) / 10;
-  return rounded % 1 === 0 ? `${rounded}min` : `${rounded}min`;
+  const totalSec = Math.round(min * 60);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return s === 0 ? `${m}min` : `${m}min ${s}s`;
 }
 
 // ─── Descrição textual do treino ──────────────────────────────────────────────
@@ -735,15 +737,45 @@ export function getFallbackTreino(tipo, duration) {
   const arrefecimento = [{ duracao: 5, zona: 'z1_recovery' }];
 
   function makeBlocos(zona, numBlocos, descanso) {
-    const totalDescanso = descanso * (numBlocos - 1);
-    const totalWork     = workTime - totalDescanso;
-    if (totalWork <= 0) return [{ duracao: Math.max(1, workTime), zona, descanso: 0 }];
-    const blockSize = Math.min(Math.floor(totalWork / numBlocos), 20);
-    const remainder = totalWork - blockSize * numBlocos;
-    return Array.from({ length: numBlocos }, (_, i) => ({
-      duracao:  i === 0 ? blockSize + remainder : blockSize,
+    // Cap de duração por bloco, fisiologicamente plausível por zona — sprints e
+    // esforços anaeróbicos nunca devem durar minutos a fio, ao contrário de
+    // zonas mais sustentadas como threshold/vo2max.
+    const capPorZona = { z9_sprint: 0.5, z8_anaerobic: 2, z7_vo2max: 5 };
+    const cap = capPorZona[zona] || 20;
+
+    if (cap >= 20) {
+      // Caminho original, sem cap especial — comportamento inalterado
+      const totalDescanso = descanso * (numBlocos - 1);
+      const totalWork     = workTime - totalDescanso;
+      if (totalWork <= 0) return [{ duracao: Math.max(1, workTime), zona, descanso: 0 }];
+      const blockSize = Math.min(Math.floor(totalWork / numBlocos), 20);
+      const remainder = totalWork - blockSize * numBlocos;
+      return Array.from({ length: numBlocos }, (_, i) => ({
+        duracao:  i === 0 ? blockSize + remainder : blockSize,
+        zona,
+        descanso: i < numBlocos - 1 ? descanso : 0
+      }));
+    }
+
+    // Caminho com cap curto (sprint/anaerobic/vo2max): decidir primeiro quantos
+    // blocos cabem dado o cap e o descanso fixo, depois distribuir o resto.
+    // workTime = N*cap + (N-1)*descanso  =>  N = (workTime + descanso) / (cap + descanso)
+    let n = Math.max(numBlocos, Math.floor((workTime + descanso) / (cap + descanso)));
+    n = Math.max(1, n);
+    let totalDescanso = descanso * (n - 1);
+    let totalWork      = workTime - totalDescanso;
+    // Se ainda assim não couber (totalWork negativo ou blocos < 0.17min), reduzir n
+    while (n > 1 && (totalWork <= 0 || totalWork / n < 0.17)) {
+      n--;
+      totalDescanso = descanso * (n - 1);
+      totalWork      = workTime - totalDescanso;
+    }
+    const blockSize = Math.min(totalWork / n, cap);
+    const remainder = totalWork - blockSize * n;
+    return Array.from({ length: n }, (_, i) => ({
+      duracao:  Math.max(0.17, i === 0 ? blockSize + remainder : blockSize),
       zona,
-      descanso: i < numBlocos - 1 ? descanso : 0
+      descanso: i < n - 1 ? descanso : 0
     }));
   }
 
