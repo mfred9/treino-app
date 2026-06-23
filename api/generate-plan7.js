@@ -6,6 +6,8 @@ import {
   getFallbackTreino, normalizeWorkout, validateWorkout
 } from './workout-engine-v2.js';
 
+import { buildPromptTreinos } from './generate-recommendations-v2.js';
+
 // ─── Prompt parcial (dias 1-4 ou dias 5-7) ───────────────────────────────────
 function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
@@ -19,34 +21,41 @@ function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, 
   }).join('\n') || '- Sem dados';
 
   const diasLabels = diasNums.map(n => `Dia ${n}: ${days[n - 1]}`).join('\n');
+  const wpkg = athleteData.weight ? ` (${(athleteData.ftp / athleteData.weight).toFixed(2)} W/kg)` : '';
 
-  return `Treinador XCO. Cria plano parcial de treino para os dias indicados.
+  return `És um treinador profissional de ciclismo XCO. Cria um plano parcial de treino para os dias indicados, com treinos cativantes, variados e progressivos.
 
-ATLETA: FTP ${athleteData.ftp}W | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO — começa suave)' : tsb > 10 ? ' (RECUPERADO — pode qualidade)' : ''}
+ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO — começa suave)' : tsb > 10 ? ' (RECUPERADO — pode qualidade)' : ''}
 DURAÇÃO: ${duration}min (excepto dias de descanso)
 TREINOS RECENTES:\n${recentText}${formatWellnessForPrompt(wellnessData)}
 
 DIAS A GERAR:
 ${diasLabels}
 
-REGRAS:
-1. Varia os tipos — não repitas consecutivamente
-2. Inclui pelo menos 1 dia de descanso no total dos 7 dias
-3. Duração = EXACTAMENTE ${duration}min por dia de treino
-4. Cada bloco ≤ 20min, descanso ≤ 3min
-5. Aquecimento e arrefecimento como arrays [{duracao, zona}]
-6. Zonas: z1_recovery(50-60%), z2_endurance(65-75%), z3_tempo(76-87%), z4_sweetspot(88-94%), z5_threshold(95-105%), z7_vo2max(108-120%), z8_anaerobic(121-150%)
+REGRAS CRÍTICAS:
+1. Varia os tipos — não repitas consecutivamente. Tipos disponíveis: Recovery, Endurance, Tempo, Sweet Spot, Threshold, Over-Under, VO2 Max, Anaerobic, Sprint.
+2. Inclui pelo menos 1 dia de descanso no total dos 7 dias.
+3. Duração = EXACTAMENTE ${duration}min por dia de treino.
+4. Usa SEMPRE pelo menos 3 zonas diferentes por treino. NUNCA repitas o mesmo bloco com a mesma zona e duração 3+ vezes seguidas.
+5. Aquecimento e arrefecimento como arrays [{duracao, zona}].
+6. Zonas disponíveis: z1_recovery(50-60%), z2_endurance(65-75%), z3_tempo(76-87%), z4_sweetspot(88-94%), z5_threshold(95-105%), z6_over_under(alternância), z7_vo2max(108-120%), z8_anaerobic(121-150%), z9_sprint(>150%).
+7. PROGRESSÃO CRESCENTE (obrigatório para Threshold, Sweet Spot, VO2 Max, Anaerobic, Sprint): os esforços mais intensos ficam sempre na segunda metade do treino.
+8. Para Recovery, Endurance, Tempo e Over-Under: mantém a lógica própria de cada tipo.
+9. Cada bloco ≤ 20min. Descanso activo ≤ 3min.
+10. Inclui "cadencia" em 1-2 blocos por treino (ex: 60rpm para força, 95-100rpm para rotação).
 
 RESPONDE APENAS JSON:
 {
   "plano": [
     {
       "dia": ${diasNums[0]},
-      "tipo": "Recovery",
+      "tipo": "Sweet Spot",
       "descanso": false,
-      "justificacao": "...",
-      "aquecimento": [{"duracao": 3, "zona": "z1_recovery"}, {"duracao": 2, "zona": "z2_endurance"}],
-      "blocos": [{"duracao": 50, "zona": "z1_recovery", "descanso": 0}],
+      "justificacao": "Porquê este tipo neste dia (1-2 frases).",
+      "contexto_hoje": "Frase curta a explicar porquê este treino faz sentido hoje com base no TSB/CTL/ATL.",
+      "motivacao": "Frase motivacional curta e personalizada. Directa, sem clichés.",
+      "aquecimento": [{"duracao": 3, "zona": "z1_recovery"}, {"duracao": 3, "zona": "z2_endurance"}, {"duracao": 2, "zona": "z3_tempo"}],
+      "blocos": [{"duracao": 8, "zona": "z4_sweetspot"}, {"duracao": 1, "zona": "z7_vo2max"}, {"duracao": 12, "zona": "z4_sweetspot"}],
       "arrefecimento": [{"duracao": 5, "zona": "z1_recovery"}],
       "duracao_total": ${duration}
     },
@@ -55,11 +64,14 @@ RESPONDE APENAS JSON:
       "tipo": "Descanso",
       "descanso": true,
       "justificacao": "Recuperação completa.",
+      "contexto_hoje": "",
+      "motivacao": "",
       "aquecimento": [], "blocos": [], "arrefecimento": [], "duracao_total": 0
     }
   ]
 }`;
 }
+
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
 export default async function handler(req, res) {
@@ -109,18 +121,20 @@ export default async function handler(req, res) {
       const zwoContent = buildZWO(sanitized, intervals, ftp, day.dia);
 
       return {
-        dia:          day.dia,
-        tipo:         sanitized.tipo,
-        descanso:     false,
-        justificacao: day.justificacao || '',
-        description:  buildDescription(sanitized, intervals),
-        duration:     total,
-        power:        avgPow,
+        dia:           day.dia,
+        tipo:          sanitized.tipo,
+        descanso:      false,
+        justificacao:  day.justificacao  || '',
+        contexto_hoje: day.contexto_hoje || '',
+        motivacao:     day.motivacao     || '',
+        description:   buildDescription(sanitized, intervals),
+        duration:      total,
+        power:         avgPow,
         tss,
-        intensity:    avgInt,
-        rawIntervals: intervals,
+        intensity:     avgInt,
+        rawIntervals:  intervals,
         zwoContent,
-        zwoName:      `${day.dia}_7_${sanitized.tipo.replace(/\s+/g, '_')}_FTP${ftp}W.zwo`
+        zwoName:       `${day.dia}_7_${sanitized.tipo.replace(/\s+/g, '_')}_FTP${ftp}W.zwo`
       };
     });
 

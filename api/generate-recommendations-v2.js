@@ -7,7 +7,7 @@ import {
 } from './workout-engine-v2.js';
 
 // ─── Personalidades dos treinos (prompt) ──────────────────────────────────────
-const TIPO_GUIA = {
+export const TIPO_GUIA = {
   'Recovery': {
     personalidade: 'Descanso activo — pedalada completamente suave, sem qualquer esforço real. Cadência alta (95+rpm). O objectivo é recuperar, não treinar.',
     estrutura: 'Base contínua a z1_recovery com cadência alta. Pode incluir 1 rampa suave (z1→z2) no final para não ser completamente plano, mas nunca sair de z2. Sem picos, sem zonas altas.',
@@ -64,7 +64,7 @@ const TIPO_GUIA = {
   },
 };
 
-function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null) {
+export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
   const workoutsText = recentWorkouts.slice(0, 5).map(w => {
     const mins = Math.round((w.moving_time || 0) / 60);

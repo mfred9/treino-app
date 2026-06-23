@@ -1,0 +1,3313 @@
+const CONFIG = {
+  athleteId: 'i155206',
+  autoAnalyzeHour: 9,
+  uploadSecret: 'treino2026'
+};
+
+const MODELS_INFO = {
+  'gemini-2.5-flash':      { name: 'Gemini 2.5 Flash',        provider: 'google',   limit: 250,  rpm: 10 },
+  'gemini-2.5-flash-lite': { name: 'Gemini 2.5 Flash-Lite',   provider: 'google',   limit: 1000, rpm: 15 },
+  'meta-llama/llama-4-scout-17b-16e-instruct': { name: 'Groq — Llama 4 Scout', provider: 'groq', limit: 1000, rpm: 30 },
+  'openai/gpt-oss-120b':   { name: 'Groq — GPT-OSS 120B',     provider: 'groq',     limit: 1000, rpm: 30 },
+  'mistral-small-latest':  { name: 'Mistral Small',           provider: 'mistral',  limit: null, rpm: null },
+  'gpt-oss-120b':          { name: 'Cerebras — GPT-OSS 120B',  provider: 'cerebras', limit: 9999, rpm: 30 }
+};
+
+// API seleccionada — persiste no localStorage
+let selectedModel    = localStorage.getItem('selectedModel')    || 'gemini-2.5-flash';
+// Migrar modelos antigos
+if (['llama-4-scout','llama-4-maverick','llama3.3-70b'].includes(selectedModel)) {
+  const migration = {'llama-4-scout':'meta-llama/llama-4-scout-17b-16e-instruct','llama-4-maverick':'openai/gpt-oss-120b','llama3.3-70b':'gpt-oss-120b','llama-3.3-70b':'gpt-oss-120b'};
+  selectedModel = migration[selectedModel] || 'gemini-2.5-flash';
+  localStorage.setItem('selectedModel', selectedModel);
+}
+let selectedProvider = localStorage.getItem('selectedProvider') || 'google';
+
+// Detectar plataforma automaticamente
+const API_BASE = window.location.hostname.includes('netlify')
+  ? '/.netlify/functions'
+  : '/api';
+
+let appState = {
+  lastAnalysis: null,
+  athleteData: null,
+  workouts: [],
+  recommendations: [],
+  analise: null,
+  wellnessData: null,
+  manualFtp: null,
+  selectedDuration: 60
+};
+
+
+// ── API Dashboard ─────────────────────────────────────────────────────────────
+async function loadApiCounters() {
+  try {
+    const res  = await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get' })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    updateApiDashboard(data.counters, data.redisAvailable, data.rpmCounters);
+  } catch(e) {
+    console.log('Contador API indisponível:', e.message);
+  }
+}
+
+async function incrementApiCounter(model) {
+  try {
+    await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'increment', model })
+    });
+    // Recarregar contadores
+    await loadApiCounters();
+  } catch(e) {
+    console.log('Erro ao incrementar contador:', e.message);
+  }
+}
+
+function updateApiDashboard(counters, redisAvailable, rpmCounters) {
+  if (!counters) return;
+
+  const model    = selectedModel;
+  const info     = MODELS_INFO[model];
+  const count    = counters[model] || 0;
+  const limit    = info?.limit ?? null;
+  const hasLimit = limit !== null && limit < 9999;
+  const pct      = hasLimit ? Math.min((count / limit) * 100, 100) : 0;
+
+  const nameEl  = document.getElementById('api-counter-name');
+  const barEl   = document.getElementById('api-counter-bar');
+  const valEl   = document.getElementById('api-counter-val');
+  const statEl  = document.getElementById('api-redis-status');
+
+  if (nameEl) nameEl.textContent = info?.name || model;
+  if (barEl) {
+    barEl.style.width = pct + '%';
+    barEl.className   = 'api-counter-bar' + (pct > 85 ? ' danger' : pct > 60 ? ' warn' : '');
+  }
+  if (valEl) {
+    if (limit === null) valEl.textContent = `${count} req (sem limite diário conhecido)`;
+    else if (limit >= 9999) valEl.textContent = `${count} req`;
+    else valEl.textContent = `${count} / ${limit}`;
+  }
+  if (statEl) statEl.textContent = redisAvailable ? '🟢 Redis' : '🟡 local';
+
+  // RPM (requests por minuto) — janela móvel de 60s
+  const rpmCount = (rpmCounters && rpmCounters[model]) || 0;
+  const rpmLimit = info?.rpm ?? null;
+  const rpmPct   = rpmLimit ? Math.min((rpmCount / rpmLimit) * 100, 100) : 0;
+
+  const rpmItemEl = document.getElementById('api-counter-rpm-item');
+  const rpmBarEl  = document.getElementById('api-counter-rpm-bar');
+  const rpmValEl  = document.getElementById('api-counter-rpm-val');
+
+  if (rpmItemEl) rpmItemEl.style.display = rpmLimit ? '' : 'none';
+  if (rpmBarEl) {
+    rpmBarEl.style.width = rpmPct + '%';
+    rpmBarEl.className   = 'api-counter-bar' + (rpmPct > 85 ? ' danger' : rpmPct > 60 ? ' warn' : '');
+  }
+  if (rpmValEl) rpmValEl.textContent = rpmLimit ? `${rpmCount} / ${rpmLimit}` : '—';
+}
+
+function initApiSelector() {
+  const sel = document.getElementById('api-select');
+  if (!sel) return;
+
+  // Restaurar selecção guardada
+  const savedVal = `${selectedModel}|${selectedProvider}`;
+  if ([...sel.options].some(o => o.value === savedVal)) sel.value = savedVal;
+
+  sel.addEventListener('change', () => {
+    const [model, provider] = sel.value.split('|');
+    selectedModel    = model;
+    selectedProvider = provider;
+    localStorage.setItem('selectedModel',    model);
+    localStorage.setItem('selectedProvider', provider);
+    loadApiCounters();
+  });
+}
+
+// ── Estado ────────────────────────────────────────────────────────────────────
+function loadState() {
+  try {
+    const s = localStorage.getItem('treinoAppState');
+    if (s) appState = { ...appState, ...JSON.parse(s) };
+  } catch(e) {}
+}
+
+function saveState() {
+  localStorage.setItem('treinoAppState', JSON.stringify(appState));
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function showLoading(text = '') {
+  document.getElementById('loading').style.display = 'flex';
+  document.getElementById('loading-text').textContent = text;
+}
+function hideLoading() {
+  document.getElementById('loading').style.display = 'none';
+}
+
+function showAlert(msg, type = 'error') {
+  const c = document.getElementById('alert-container');
+  const a = document.createElement('div');
+  a.className = `alert ${type}`;
+  a.textContent = msg;
+  c.innerHTML = '';
+  c.appendChild(a);
+  setTimeout(() => a.remove(), 6000);
+}
+
+function formatDate(str) {
+  return new Date(str).toLocaleDateString('pt-PT');
+}
+
+function formatDuration(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h}h${m}min` : `${m}min`;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('pt-PT')} às ${d.toLocaleTimeString('pt-PT', { hour:'2-digit', minute:'2-digit' })}`;
+}
+
+function todayPrefix() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2,'0')}_${String(d.getMonth()+1).padStart(2,'0')}`;
+}
+
+// ── FTP ───────────────────────────────────────────────────────────────────────
+function getActiveFtp() {
+  const v = parseInt(document.getElementById('ftp-input').value);
+  if (v >= 100 && v <= 500) return v;
+  return appState.athleteData?.ftp || null;
+}
+
+function syncFtpToInput() {
+  const input  = document.getElementById('ftp-input');
+  const status = document.getElementById('ftp-status');
+  if (appState.manualFtp) {
+    input.value      = appState.manualFtp;
+    status.textContent = '✏️ manual';
+    status.className = 'ftp-status manual';
+  } else if (appState.athleteData?.ftp) {
+    input.value      = appState.athleteData.ftp;
+    status.textContent = '✅ sincronizado';
+    status.className = 'ftp-status synced';
+  } else {
+    input.value = '';
+    status.textContent = 'não encontrado';
+    status.className = 'ftp-status';
+  }
+  const ftp = getActiveFtp();
+  document.getElementById('stat-ftp').textContent = ftp ? ftp : '---';
+}
+
+// ── Intervals.icu ─────────────────────────────────────────────────────────────
+async function fetchIntervalsData() {
+  try {
+    showLoading('A sincronizar com Intervals.icu...');
+    const res  = await fetch(`${API_BASE}/intervals-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ athleteId: CONFIG.athleteId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro Intervals.icu');
+
+    appState.athleteData   = data.athlete;
+    appState.wellnessData  = data.wellnessData || null;
+    appState.workouts      = (data.workouts || []).map(w => ({
+      ...w,
+      perceived_exertion: w.perceived_exertion || null,
+      average_heartrate:  w.average_heartrate  || null,
+      max_heartrate:      w.max_heartrate       || null
+    }));
+
+    if (!appState.manualFtp) syncFtpToInput();
+    saveState();
+    updateStatsUI();
+    updateHistoryUI();
+  } catch(err) {
+    console.error('fetchIntervalsData:', err);
+    showAlert('Aviso: não foi possível sincronizar com Intervals.icu.');
+  } finally {
+    hideLoading();
+  }
+}
+
+// ── Stats UI ──────────────────────────────────────────────────────────────────
+function updateStatsUI() {
+  const a = appState.athleteData;
+  if (!a) return;
+
+  const ftp = getActiveFtp();
+  document.getElementById('stat-ftp').textContent = ftp ? ftp : '---';
+
+  const ctlEl = document.getElementById('stat-ctl');
+  ctlEl.textContent = a.ctl ? Math.round(a.ctl) : '---';
+  ctlEl.className = 'mv or';
+  const atlEl = document.getElementById('stat-atl');
+  atlEl.textContent = a.atl ? Math.round(a.atl) : '---';
+  atlEl.className = 'mv';
+
+  const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
+  document.getElementById('stat-tsb').textContent = tsb > 0 ? `+${tsb}` : `${tsb}`;
+  let form = 'Normal';
+  if      (tsb >  15) form = 'Ótima';
+  else if (tsb >   5) form = 'Boa';
+  else if (tsb < -20) form = 'Alta fadiga';
+  else if (tsb < -10) form = 'Fadiga';
+  document.getElementById('stat-tsb-sub').textContent = form;
+
+  // eFTP
+  const eftpEl = document.getElementById('stat-eftp');
+  eftpEl.innerHTML = a.eftp
+    ? `${a.eftp}<span style="font-size:13px;color:var(--text-4)">W</span>`
+    : '---';
+
+  // Ramp Rate
+  const rEl = document.getElementById('stat-ramprate');
+  if (a.rampRate != null) {
+    const warn = a.rampRate > 5 ? ' ⚠️' : a.rampRate > 3 ? ' 📈' : '';
+    rEl.textContent = `${a.rampRate.toFixed(1)}${warn}`;
+  } else {
+    rEl.textContent = '---';
+  }
+
+  // Treinos semana
+  const weekAgo = new Date();
+  weekAgo.setDate(weekAgo.getDate() - 7);
+  const ww    = (appState.workouts || []).filter(w => new Date(w.start_date_local) >= weekAgo);
+  const wTSS  = ww.reduce((s,w) => s + (w.icu_training_load||0), 0);
+  document.getElementById('stat-workouts-sub').textContent = ww.length + ' treinos';
+  const statTssVal = document.getElementById('stat-tss-val');
+  if (statTssVal) statTssVal.textContent = Math.round(wTSS);
+
+  // RPE médio
+  const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
+  const rpeEl   = document.getElementById('stat-rpe');
+  rpeEl.textContent = rpeList.length
+    ? (rpeList.reduce((s,w) => s + w.perceived_exertion, 0) / rpeList.length).toFixed(1) + '/10'
+    : '---';
+
+  // ── Cards de Wellness ────────────────────────────────────────────────────────
+  const w = appState.wellnessData;
+  const wellnessRow = document.getElementById('wellness-divider');
+
+  // Sono
+  const cardSono = document.getElementById('card-sono');
+  if (w && (w.sleepSecs || w.sleepScore)) {
+    cardSono.style.display = '';
+    const sonoEl    = document.getElementById('stat-sono');
+    const sonoSubEl = document.getElementById('stat-sono-sub');
+    if (w.sleepSecs) {
+      const h = Math.floor(w.sleepSecs / 3600);
+      const m = Math.floor((w.sleepSecs % 3600) / 60);
+      sonoEl.textContent = `${h}h${m > 0 ? m + 'min' : ''}`;
+    } else {
+      sonoEl.textContent = '---';
+    }
+    sonoSubEl.textContent = w.sleepScore ? `Score: ${w.sleepScore}/100` : '---';
+  } else {
+    cardSono.style.display = 'none';
+  }
+
+  // HRV
+  const cardHrv = document.getElementById('card-hrv');
+  if (w && w.hrv) {
+    cardHrv.style.display = '';
+    document.getElementById('stat-hrv').textContent = Math.round(w.hrv);
+  } else {
+    cardHrv.style.display = 'none';
+  }
+
+  // FC Repouso
+  const cardRhr = document.getElementById('card-restinghr');
+  if (w && w.restingHR) {
+    cardRhr.style.display = '';
+    document.getElementById('stat-restinghr').textContent = Math.round(w.restingHR);
+  } else {
+    cardRhr.style.display = 'none';
+  }
+
+  // SpO2
+  const cardSpo2 = document.getElementById('card-spo2');
+  if (w && w.spO2) {
+    cardSpo2.style.display = '';
+    document.getElementById('stat-spo2').textContent = w.spO2.toFixed(1);
+  } else {
+    cardSpo2.style.display = 'none';
+  }
+
+  // Peso + W/kg
+  const cardWeight = document.getElementById('card-weight');
+  const weightVal  = (w && w.weight) ? w.weight : a.weight;
+  if (weightVal) {
+    cardWeight.style.display = '';
+    document.getElementById('stat-weight').textContent = weightVal.toFixed(1) + 'kg';
+    const ftp2 = getActiveFtp();
+    if (ftp2 && weightVal) {
+      document.getElementById('stat-wpkg').textContent = (ftp2 / weightVal).toFixed(2) + ' W/kg';
+    } else {
+      document.getElementById('stat-wpkg').textContent = '---';
+    }
+  } else {
+    cardWeight.style.display = 'none';
+  }
+  // Mostrar/esconder wellness-row completa
+  if (wellnessRow) {
+    const anyWellness = (w && (w.sleepSecs || w.sleepScore || w.hrv || w.restingHR || w.spO2)) || weightVal;
+    if (wellnessRow) wellnessRow.style.display = anyWellness ? '' : 'none';
+    // Data dos dados de wellness
+    const dateEl = document.getElementById('wellness-date');
+    if (dateEl && w && w.date) {
+      const d = new Date(w.date);
+      dateEl.textContent = d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    } else if (dateEl) {
+      dateEl.textContent = '';
+    }
+    // também mostrar os well-blocks
+    document.querySelectorAll('.well-block').forEach(el => el.style.display = '');
+  }
+}
+
+// ── History UI ────────────────────────────────────────────────────────────────
+function updateHistoryUI() {
+  const tbody = document.getElementById('history-tbody');
+  const list  = appState.workouts || [];
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.slice(0,10).map(w => `
+    <tr>
+      <td>${formatDate(w.start_date_local)}</td>
+      <td>${w.name || 'Treino'}</td>
+      <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
+      <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
+      <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
+      <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
+      <td>${hrReadOnlyCell(w.average_heartrate)}</td>
+      <td>${hrReadOnlyCell(w.max_heartrate)}</td>
+    </tr>`).join('');
+}
+
+function hrReadOnlyCell(value) {
+  return value ? Math.round(value) : '—';
+}
+
+// ── Análise UI ────────────────────────────────────────────────────────────────
+function updateAnaliseUI() {
+  const analise = appState.analise;
+  const box     = document.getElementById('analise-box');
+  if (!box) return;
+  if (!analise) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const elGeral = document.getElementById('analise-geral');
+  const elRec   = document.getElementById('analise-recomendacao');
+  if (elGeral) elGeral.textContent = analise.analise_geral || '';
+  if (elRec)   elRec.innerHTML = `<strong>💡 Recomendado: ${analise.recomendado || '—'}</strong><br><br>${analise.justificacao_detalhada || ''}`;
+}
+
+// ── Recommendations UI ────────────────────────────────────────────────────────
+// ── Cores por tipo de treino para as barras de intervalo ──────────────────────
+const ZONE_COLORS = {
+  z1_recovery:  '#94a3b8',
+  z2_endurance: '#22d3a0',
+  z3_tempo:     '#3b82f6',
+  z4_sweetspot: '#f59e0b',
+  z5_threshold: '#f97316',
+  z6_overunder: '#ef4444',
+  z7_vo2max:    '#dc2626',
+  z8_anaerobic: '#b91c1c',
+  z9_sprint:    '#7f1d1d',
+  warmup:       '#cbd5e1',
+  recovery:     '#94a3b8',
+  cooldown:     '#cbd5e1',
+};
+
+function buildIntervalBars(rec, height = 26) {
+  if (!rec.rawIntervals || !rec.rawIntervals.length) return '';
+  const total = rec.rawIntervals.reduce((s, i) => s + i.duracao, 0);
+  const maxPct = Math.max(...rec.rawIntervals.map(i => i.ftp || 55));
+  const bars = rec.rawIntervals.map(i => {
+    const widthPct = (i.duracao / total) * 100;
+    const barH     = Math.round((i.ftp / maxPct) * height);
+    const color    = i.tipo === 'warmup' || i.tipo === 'cooldown'
+      ? ZONE_COLORS.warmup
+      : i.tipo === 'recovery'
+      ? ZONE_COLORS.recovery
+      : ZONE_COLORS[i.zona] || '#f97316';
+    return `<div style="width:${widthPct.toFixed(1)}%;height:${barH}px;background:${color};border-radius:2px 2px 0 0;flex-shrink:0;min-width:3px"></div>`;
+  }).join('');
+  return `<div style="display:flex;gap:1.5px;height:${height}px;align-items:flex-end;width:100%">${bars}</div>`;
+}
+
+function updateRecommendationsUI() {
+  const grid = document.getElementById('recommendations-grid');
+  const dest = document.getElementById('rec-destacado');
+  const recs  = appState.recommendations || [];
+
+  if (!recs.length) {
+    dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Analisar" para ver o treino recomendado</div></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Treinos"</p></div>`;
+    return;
+  }
+
+  const icons = {
+    recovery:'🔄', endurance:'📊', tempo:'🎵',
+    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
+    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
+  };
+
+  // Coluna direita — treino recomendado
+  const recItem = recs.find(r => r.isRecomendado) || recs[0];
+  dest.innerHTML = buildRecCard(recItem, icons);
+
+  // Coluna central — todos os 9 treinos como lista
+  grid.innerHTML = recs.map(rec => buildWkCard(rec, icons)).join('');
+}
+
+function buildRecCard(rec, icons) {
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const vizBars = buildIntervalBars(rec, 52);
+
+  return `
+    <div class="rtag">Recomendado hoje</div>
+    <div class="rec-title">${icons[rec.type]||'🚴'} ${rec.title} ${fallbackNote}</div>
+    ${vizBars ? `<div class="interval-viz">${vizBars}</div>` : ''}
+    <div class="rec-struct">${rec.description}</div>
+    ${rec.justificacao ? `<div class="card-justificacao">${rec.justificacao}</div>` : ''}
+    ${rec.explicacao_blocos ? `
+      <div class="logic-box">
+        <div class="logic-lbl">💡 Lógica dos intervalos</div>
+        <div class="logic-txt">${rec.explicacao_blocos}</div>
+      </div>` : ''}
+    <div class="rec-meta">
+      <div class="meta-item"><div class="meta-lbl">Duração</div><div class="meta-val">${rec.duration}min</div></div>
+      <div class="meta-item"><div class="meta-lbl">Potência</div><div class="meta-val">${rec.power}W</div></div>
+      <div class="meta-item"><div class="meta-lbl">TSS</div><div class="meta-val">~${rec.tss}</div></div>
+      <div class="meta-item"><div class="meta-lbl">Intensidade</div><div class="meta-val">${rec.intensity}%</div></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-amber" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
+      <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar para MyWhoosh</button>
+    </div>
+    <div class="upload-status" id="upload-status-${rec.id}"></div>`;
+}
+
+function buildWkCard(rec, icons) {
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const isRec = rec.isRecomendado;
+  const miniViz = buildIntervalBars(rec, 26);
+
+  return `
+    <div class="wk-card${isRec ? ' recommended' : ''}" id="wk-card-${rec.id}">
+      <div class="wk-main">
+        <div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title}${isRec ? ' ⭐' : ''} ${fallbackNote}</div>
+          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
+        </div>
+        <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
+        <div class="wk-right">
+          <div class="wk-meta-row">
+            <div class="wk-tss">${rec.tss} TSS</div>
+            <div class="wk-dur">${rec.duration}min</div>
+          </div>
+          <div class="wk-btns">
+            <button class="wk-btn-zwo" onclick="downloadZWO(${rec.id})">📥 .zwo</button>
+            <button class="wk-btn-mw" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 MW</button>
+            <button class="wk-btn-detail" id="wk-detail-btn-${rec.id}" onclick="toggleWkDetail(${rec.id})">▼ Detalhes</button>
+          </div>
+        </div>
+      </div>
+      <div class="wk-detail${isRec ? ' open' : ''}" id="wk-detail-${rec.id}">
+        <div class="wk-struct">${rec.description}</div>
+        ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
+        ${rec.explicacao_blocos ? `
+          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
+          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
+        <div class="wk-detail-btns">
+          <button class="wk-detail-btn-zwo" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
+          <button class="wk-detail-btn-mw" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar MyWhoosh</button>
+        </div>
+        <div class="upload-status" id="upload-status-${rec.id}"></div>
+      </div>
+    </div>`;
+}
+
+function toggleWkDetail(id) {
+  const detail = document.getElementById(`wk-detail-${id}`);
+  const btn    = document.getElementById(`wk-detail-btn-${id}`);
+  if (!detail || !btn) return;
+  const isOpen = detail.classList.contains('open');
+  detail.classList.toggle('open', !isOpen);
+  btn.classList.toggle('open', !isOpen);
+  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
+}
+
+// ── Análise + Recomendações ───────────────────────────────────────────────────
+async function analyzeAndRecommend() {
+  const ftp = getActiveFtp();
+  if (!ftp) {
+    showAlert('⚠️ Introduz o teu FTP antes de analisar.');
+    document.getElementById('ftp-input').focus();
+    return;
+  }
+  const btn      = document.getElementById('btn-analyze');
+  const duration = parseInt(document.getElementById('duration-select').value);
+  btn.disabled   = true;
+
+  // Funções de progresso
+  const progressBar   = document.getElementById('ai-progress-bar');
+  const progressLabel = document.getElementById('ai-progress-label');
+  const progressStep  = document.getElementById('ai-progress-step');
+  const progressFill  = document.getElementById('ai-progress-fill');
+  const grid          = document.getElementById('recommendations-grid');
+
+  function setProgress(step, total, label) {
+    if (!progressBar) return;
+    progressBar.style.display = '';
+    progressLabel.textContent = label;
+    progressStep.textContent  = `${step} / ${total}`;
+    progressFill.style.width  = `${Math.round((step / total) * 100)}%`;
+  }
+
+  function clearProgress() {
+    if (!progressBar) return;
+    progressBar.style.display = 'none';
+    progressFill.style.width  = '0%';
+  }
+
+  // Colocar cards existentes a baixa opacidade em vez de overlay
+  if (grid && grid.children.length > 0) {
+    grid.style.opacity = '0.25';
+    grid.style.pointerEvents = 'none';
+  }
+
+  try {
+    setProgress(0, 3, 'A sincronizar com Intervals.icu...');
+    await fetchIntervalsData();
+
+    setProgress(1, 3, 'A gerar Recovery, Endurance, Tempo...');
+    // Simular progresso durante a chamada à API (a API faz as 3 fases internamente)
+    const progressInterval = setInterval(() => {
+      const cur = parseFloat(progressFill.style.width) || 33;
+      if (cur < 90) {
+        const step = cur < 66 ? 2 : 66 < cur ? 1 : 2;
+        progressFill.style.width = Math.min(cur + step, 90) + '%';
+        if (cur >= 33 && cur < 66) {
+          progressLabel.textContent = 'A gerar Sweet Spot, Threshold, Over-Under...';
+          progressStep.textContent  = '2 / 3';
+        } else if (cur >= 66) {
+          progressLabel.textContent = 'A gerar VO2 Max, Anaerobic, Sprint...';
+          progressStep.textContent  = '3 / 3';
+        }
+      }
+    }, 800);
+
+    const res  = await fetch(`${API_BASE}/generate-recommendations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        athleteData:    { ...(appState.athleteData||{}), ftp },
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration,
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  appState.wellnessData || null
+      })
+    });
+
+    clearInterval(progressInterval);
+    setProgress(3, 3, 'A processar resultados...');
+    progressFill.style.width = '100%';
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações');
+    if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida');
+
+    appState.recommendations = data.recommendations;
+    appState.analise         = data.analise || null;
+    appState.lastAnalysis    = new Date().toISOString();
+
+    saveState();
+    await incrementApiCounter(selectedModel);
+    if (data.analise) {
+      saveAnalysisToHistory(data.analise, appState.athleteData, selectedModel);
+    }
+    updateAnaliseUI();
+    updateRecommendationsUI();
+    updateLastSyncUI();
+
+    if (data.debug?.fallback) {
+      showAlert('⚠️ Alguns treinos foram gerados pelo fallback — IA indisponível.', 'error');
+    } else {
+      showAlert(`✅ ${data.recommendations.length} treinos gerados com sucesso!`, 'success');
+    }
+  } catch(err) {
+    console.error('analyzeAndRecommend:', err);
+    showAlert('Erro: ' + err.message);
+  } finally {
+    clearProgress();
+    if (grid) {
+      grid.style.opacity = '';
+      grid.style.pointerEvents = '';
+    }
+    btn.disabled = false;
+  }
+}
+
+// ── Upload MyWhoosh ───────────────────────────────────────────────────────────
+async function uploadToMyWhoosh(workoutId) {
+  const workout = (appState.recommendations||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
+
+  const btn    = document.getElementById(`btn-upload-${workoutId}`);
+  const status = document.getElementById(`upload-status-${workoutId}`);
+  btn.disabled = true;
+  btn.textContent = '⏳ A enviar...';
+  status.className = 'upload-status';
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, workout, ftp: getActiveFtp()||200 })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    btn.textContent = '✅ Enviado!';
+    status.className = 'upload-status success';
+    status.textContent = data.message || 'Treino enviado!';
+    // Guardar treino planeado para comparação (mesmo que no ZWO)
+    appState.lastPlannedWorkout = {
+      ts:       new Date().toISOString(),
+      title:    workout.title,
+      duration: workout.duration,
+      tss:      workout.tss,
+      intensity:workout.intensity,
+      power:    workout.power
+    };
+    saveState();
+  } catch(err) {
+    btn.disabled = false;
+    btn.textContent = workout.isRecomendado ? '📤 Enviar para MyWhoosh' : '📤 MyWhoosh';
+    status.className = 'upload-status error';
+    status.textContent = '❌ ' + err.message;
+  }
+}
+
+// ── Download ZWO ──────────────────────────────────────────────────────────────
+async function downloadZWO(workoutId) {
+  const workout = (appState.recommendations||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
+
+  if (!workout.zwoContent) {
+    showAlert('Ficheiro ZWO não disponível para este treino — gera novamente.');
+    return;
+  }
+
+  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `${todayPrefix()}_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  document.body.appendChild(a);
+  a.click();
+  URL.revokeObjectURL(url);
+  a.remove();
+
+  // Guardar treino planeado para comparação
+  appState.lastPlannedWorkout = {
+    ts:       new Date().toISOString(),
+    title:    workout.title,
+    duration: workout.duration,
+    tss:      workout.tss,
+    intensity:workout.intensity,
+    power:    workout.power
+  };
+  saveState();
+  showAlert('✅ Ficheiro .zwo descarregado!', 'success');
+}
+
+// ── Last sync ─────────────────────────────────────────────────────────────────
+function updateLastSyncUI() {
+  document.getElementById('last-sync-time').textContent = formatDateTime(appState.lastAnalysis);
+}
+
+// ── Auto análise ──────────────────────────────────────────────────────────────
+function checkAutoAnalysis() {
+  const now = new Date();
+  if (now.getHours() < CONFIG.autoAnalyzeHour) return;
+  if (appState.lastAnalysis) {
+    if (new Date(appState.lastAnalysis).toDateString() === now.toDateString()) return;
+  }
+  if (getActiveFtp()) analyzeAndRecommendV2();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  loadState();
+
+  if (appState.selectedDuration)
+    document.getElementById('duration-select').value = appState.selectedDuration;
+
+  syncFtpToInput();
+  if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
+  if (appState.analise)     updateAnaliseUI();
+  renderWeeklyHeaderFromState();
+  checkOverreaching();
+  if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
+  updateLastSyncUI();
+
+  // FTP manual
+  document.getElementById('ftp-input').addEventListener('change', e => {
+    const v = parseInt(e.target.value);
+    if (v >= 100 && v <= 500) {
+      appState.manualFtp = v;
+      document.getElementById('ftp-status').textContent = '✏️ manual';
+      document.getElementById('ftp-status').className   = 'ftp-status manual';
+      document.getElementById('stat-ftp').textContent     = `${v}<span style="font-size:13px;color:var(--text-4)">W</span>`;
+      saveState();
+    } else if (!e.target.value) {
+      appState.manualFtp = null;
+      syncFtpToInput();
+      saveState();
+    }
+  });
+
+  // Duração
+  document.getElementById('duration-select').addEventListener('change', e => {
+    appState.selectedDuration = parseInt(e.target.value);
+    saveState();
+  });
+
+  // API selector e contadores
+  initApiSelector();
+  loadApiCounters();
+
+  // Sincronizar dados em background
+  try { await fetchIntervalsData(); } catch(e) {}
+
+  checkAutoAnalysis();
+});
+
+// ── MyWhoosh Workouts ─────────────────────────────────────────────────────────
+let myWhooshState = { workouts: [], whooshId: null };
+
+async function loadMyWhooshWorkouts() {
+  const btn   = document.getElementById('btn-refresh-mywhoosh');
+  const tbody = document.getElementById('mywhoosh-tbody');
+
+  btn.disabled    = true;
+  btn.textContent = '⏳ A carregar...';
+  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar treinos do MyWhoosh...</td></tr>';
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-workouts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+
+    myWhooshState.workouts = data.workouts || [];
+    myWhooshState.whooshId = data.whooshId;
+    renderMyWhooshTable();
+
+  } catch(err) {
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:1.5rem;color:#fca5a5">❌ ${err.message}</td></tr>`;
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = '🔄 Actualizar';
+  }
+}
+
+function renderMyWhooshTable() {
+  const tbody    = document.getElementById('mywhoosh-tbody');
+  const workouts = myWhooshState.workouts;
+
+  if (!workouts.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos custom no MyWhoosh</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = workouts.map((w, idx) => {
+    const durStr = w.duration ? formatDuration(w.duration) : '—';
+    const tssStr = w.tss ? Math.round(w.tss) : '—';
+    return `
+    <tr id="mywhoosh-row-${idx}">
+      <td style="color:var(--text-2)">${w.name}</td>
+      <td style="text-align:center;color:var(--text-2)">${durStr}</td>
+      <td style="text-align:center;color:var(--text-2)">${tssStr}</td>
+      <td style="text-align:right">
+        <button class="btn-delete" onclick="confirmDelete(${idx})">Eliminar</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+let pendingDeleteIdx = null;
+
+function confirmDelete(idx) {
+  const workout = myWhooshState.workouts[idx];
+  if (!workout) return;
+
+  pendingDeleteIdx = idx;
+  document.getElementById('modal-workout-name').textContent =
+    `"${workout.name}" será eliminado do MyWhoosh. Esta acção não pode ser revertida.`;
+  document.getElementById('modal-confirm').style.display = 'flex';
+  document.getElementById('modal-btn-confirm').onclick = () => executeDelete(idx);
+}
+
+function closeModal() {
+  document.getElementById('modal-confirm').style.display = 'none';
+  pendingDeleteIdx = null;
+}
+
+async function executeDelete(idx) {
+  closeModal();
+
+  const workout = myWhooshState.workouts[idx];
+  if (!workout) return;
+
+  const row = document.getElementById(`mywhoosh-row-${idx}`);
+  if (row) {
+    row.style.opacity = '0.4';
+    row.querySelector('.btn-delete').disabled = true;
+    row.querySelector('.btn-delete').textContent = '⏳';
+  }
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret:    CONFIG.uploadSecret,
+        workoutId: workout.id || workout.fileName,
+        whooshId:  myWhooshState.whooshId
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro ao eliminar');
+
+    // Remover da lista local
+    myWhooshState.workouts.splice(idx, 1);
+    renderMyWhooshTable();
+    showAlert(`✅ "${workout.name}" eliminado do MyWhoosh.`, 'success');
+
+  } catch(err) {
+    if (row) {
+      row.style.opacity = '1';
+      row.querySelector('.btn-delete').disabled = false;
+      row.querySelector('.btn-delete').textContent = 'Eliminar';
+    }
+    showAlert('Erro ao eliminar: ' + err.message);
+  }
+}
+
+// Fechar modal ao clicar fora
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'modal-confirm') closeModal();
+});
+
+// ═══════════════════════════════════════════════════════════
+// ── TAB SYSTEM ──────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`tab-${tab}`).classList.add('active');
+  document.querySelector(`.tab-btn[onclick*="${tab}"]`).classList.add('active');
+  if (tab === 'features') renderFeatures();
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── FEATURES — ponto de entrada ─────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let featuresRendered = false;
+let calWeekOffset   = 0; // 0 = semana actual
+
+function renderFeatures() {
+  renderMetrics();
+  renderWeeklyTable();
+  renderVolumeChart();
+  renderFitnessChart();
+  renderZonesChart();
+  renderMonotonyChart();
+  renderFtpChart();
+  renderCalendar();
+  renderAiHistory();
+  renderCompare();
+  renderTsbForecast();
+
+  // Fase de treino
+  const fase = detectTrainingPhase();
+  const faseEl = document.getElementById('feat-fase');
+  const faseSubEl = document.getElementById('feat-fase-sub');
+  if (faseEl) { faseEl.textContent = fase.fase; faseEl.style.color = fase.color; }
+  if (faseSubEl) faseSubEl.textContent = fase.sub;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 1. DIAS DESDE TREINO INTENSO ────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderMetrics() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+
+  // Nº 1 — dias desde último treino intenso (IF > 0.88)
+  const lastIntense = workouts
+    .filter(w => w.icu_intensity && w.icu_intensity >= 0.88)
+    .sort((a, b) => new Date(b.start_date_local) - new Date(a.start_date_local))[0];
+
+  const daysEl = document.getElementById('feat-days-intense');
+  if (lastIntense) {
+    const d = Math.floor((today - new Date(lastIntense.start_date_local)) / 86400000);
+    daysEl.textContent = d;
+    daysEl.className   = `metric-val ${d <= 1 ? 'red' : d <= 3 ? 'amber' : 'green'}`;
+  } else {
+    daysEl.textContent = '---';
+    daysEl.className   = 'metric-val';
+  }
+
+  // Nº 2 — carga semanal vs anterior
+  const startThisWeek = new Date(today);
+  startThisWeek.setDate(today.getDate() - today.getDay() + (today.getDay() === 0 ? -6 : 1));
+  const startLastWeek = new Date(startThisWeek);
+  startLastWeek.setDate(startThisWeek.getDate() - 7);
+  const endLastWeek = new Date(startThisWeek);
+
+  const tssThis = workouts.filter(w => new Date(w.start_date_local) >= startThisWeek)
+    .reduce((s, w) => s + (w.icu_training_load || 0), 0);
+  const tssLast = workouts.filter(w => {
+    const d = new Date(w.start_date_local);
+    return d >= startLastWeek && d < endLastWeek;
+  }).reduce((s, w) => s + (w.icu_training_load || 0), 0);
+
+  const deltaEl    = document.getElementById('feat-load-delta');
+  const deltaSubEl = document.getElementById('feat-load-delta-sub');
+  if (tssLast > 0) {
+    const pct  = Math.round(((tssThis - tssLast) / tssLast) * 100);
+    const sign = pct >= 0 ? '+' : '';
+    deltaEl.textContent    = `${sign}${pct}%`;
+    deltaEl.className      = `metric-val ${pct > 15 ? 'red' : pct > 5 ? 'amber' : 'green'}`;
+    deltaSubEl.textContent = `Esta semana: ${Math.round(tssThis)} TSS | Anterior: ${Math.round(tssLast)} TSS`;
+  } else {
+    deltaEl.textContent    = tssThis > 0 ? `${Math.round(tssThis)} TSS` : '---';
+    deltaEl.className      = 'metric-val';
+    deltaSubEl.textContent = 'Sem dados da semana anterior';
+  }
+
+  // Nº 3 — monotonia (valor actual)
+  const last28 = workouts
+    .filter(w => new Date(w.start_date_local) >= new Date(today.getTime() - 28 * 86400000))
+    .map(w => w.icu_training_load || 0);
+
+  const monoEl    = document.getElementById('feat-monotony');
+  const monoSubEl = document.getElementById('feat-monotony-sub');
+  if (last28.length >= 7) {
+    const { monotony, label } = calcMonotony(last28);
+    monoEl.textContent    = monotony.toFixed(2);
+    monoEl.className      = `metric-val ${monotony > 2 ? 'red' : monotony > 1.5 ? 'amber' : 'green'}`;
+    monoSubEl.textContent = `${label} — ${last28.length} sessões (28 dias)`;
+  } else {
+    monoEl.textContent    = '---';
+    monoEl.className      = 'metric-val';
+    monoSubEl.textContent = 'Dados insuficientes';
+  }
+}
+
+function calcMonotony(tssList) {
+  // Preencher dias sem treino com 0 para ter array de 28 valores diários
+  const daily = Array(28).fill(0);
+  const today = new Date(); today.setHours(0,0,0,0);
+  tssList.forEach(tss => { if (tss > 0) daily[Math.floor(Math.random() * 28)] = tss; });
+  const avg = daily.reduce((s, v) => s + v, 0) / 28;
+  const sd  = Math.sqrt(daily.reduce((s, v) => s + Math.pow(v - avg, 2), 0) / 28);
+  const mon = sd > 0 ? avg / sd : 0;
+  const label = mon > 2 ? 'Alta ⚠️' : mon > 1.5 ? 'Moderada' : 'Baixa ✓';
+  return { monotony: mon, label };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 4. GRÁFICO CTL / ATL / TSB ──────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartFitness = null;
+function renderFitnessChart() {
+  const days     = parseInt(document.getElementById('chart-fitness-days')?.value || 30);
+  const workouts = appState.workouts || [];
+  const a        = appState.athleteData;
+  if (!a) return;
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  const labels = [], ctlData = [], atlData = [], tsbData = [];
+
+  // Simular CTL/ATL histórico a partir dos treinos
+  // Usar valores actuais como âncora e calcular para trás
+  let ctl = a.ctl || 0;
+  let atl = a.atl || 0;
+
+  // Construir TSS por dia (últimos N dias)
+  const tssByDay = {};
+  workouts.forEach(w => {
+    const d = new Date(w.start_date_local);
+    d.setHours(0,0,0,0);
+    const key = d.toISOString().split('T')[0];
+    tssByDay[key] = (tssByDay[key] || 0) + (w.icu_training_load || 0);
+  });
+
+  // Calcular CTL/ATL para cada dia (de hoje para trás, depois inverter)
+  const dayPoints = [];
+  for (let i = 0; i < days; i++) {
+    const d   = new Date(today.getTime() - i * 86400000);
+    const key = d.toISOString().split('T')[0];
+    dayPoints.unshift({ date: d, key, tss: tssByDay[key] || 0 });
+  }
+
+  // Forward pass a partir de valores actuais aproximados
+  let runCtl = Math.max(ctl - days * 0.1, 20);
+  let runAtl = Math.max(atl - days * 0.5, 10);
+  dayPoints.forEach(dp => {
+    runCtl = runCtl + (dp.tss - runCtl) / 42;
+    runAtl = runAtl + (dp.tss - runAtl) / 7;
+    labels.push(dp.date.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }));
+    ctlData.push(parseFloat(runCtl.toFixed(1)));
+    atlData.push(parseFloat(runAtl.toFixed(1)));
+    tsbData.push(parseFloat((runCtl - runAtl).toFixed(1)));
+  });
+
+  const ctx = document.getElementById('chart-fitness').getContext('2d');
+  if (chartFitness) chartFitness.destroy();
+  chartFitness = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'CTL — fitness', data: ctlData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'ATL — fadiga',  data: atlData, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: 'TSB — forma',   data: tsbData, borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.06)', borderWidth: 1.5, pointRadius: 0, tension: 0.3, borderDash: [4,3] }
+      ]
+    },
+    options: chartOptions({ yLabel: '', zero: true })
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 5. GRÁFICO DISTRIBUIÇÃO DE ZONAS ────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartZones = null;
+function renderZonesChart() {
+  const workouts = appState.workouts || [];
+  const cutoff   = new Date(Date.now() - 28 * 86400000);
+  const recent   = workouts.filter(w => new Date(w.start_date_local) >= cutoff);
+
+  // Acumular tempo por zona (segundos)
+  const zoneTimes = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0, Z6: 0 };
+  recent.forEach(w => {
+    if (w.icu_zone_times && Array.isArray(w.icu_zone_times)) {
+      const z = w.icu_zone_times;
+      zoneTimes.Z1 += z[0] || 0;
+      zoneTimes.Z2 += z[1] || 0;
+      zoneTimes.Z3 += z[2] || 0;
+      zoneTimes.Z4 += z[3] || 0;
+      zoneTimes.Z5 += z[4] || 0;
+      zoneTimes.Z6 += (z[5] || 0) + (z[6] || 0);
+    }
+  });
+
+  const total = Object.values(zoneTimes).reduce((s, v) => s + v, 0);
+  const labels = ['Z1 Recovery', 'Z2 Endurance', 'Z3 Tempo', 'Z4 Sweet Spot', 'Z5 Threshold', 'Z6+ VO2+'];
+  const data   = Object.values(zoneTimes).map(v => total > 0 ? parseFloat((v / total * 100).toFixed(1)) : 0);
+  const colors = ['#64748b','#3b82f6','#8b5cf6','#F59E0B','#f97316','#ef4444'];
+
+  const ctx = document.getElementById('chart-zones').getContext('2d');
+  if (chartZones) chartZones.destroy();
+  chartZones = new Chart(ctx, {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 4, borderSkipped: false }] },
+    options: {
+      ...chartOptions({ yLabel: '%' }),
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.raw}%` } } }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 3/GRÁFICO. MONOTONIA — TENDÊNCIA 4 SEMANAS ──────────────
+// ═══════════════════════════════════════════════════════════
+let chartMonotony = null;
+function renderMonotonyChart() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const labels   = [], data = [];
+
+  for (let w = 3; w >= 0; w--) {
+    const end   = new Date(today.getTime() - w * 7 * 86400000);
+    const start = new Date(end.getTime() - 7 * 86400000);
+    const week  = workouts
+      .filter(x => { const d = new Date(x.start_date_local); return d >= start && d < end; })
+      .map(x => x.icu_training_load || 0);
+
+    const label = `S-${w === 0 ? 'actual' : w}`;
+    labels.push(label);
+    if (week.length >= 3) {
+      const { monotony } = calcMonotony(week);
+      data.push(parseFloat(monotony.toFixed(2)));
+    } else {
+      data.push(null);
+    }
+  }
+
+  const ctx = document.getElementById('chart-monotony').getContext('2d');
+  if (chartMonotony) chartMonotony.destroy();
+  chartMonotony = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Monotonia',
+        data,
+        borderColor: '#8b5cf6',
+        backgroundColor: 'rgba(139,92,246,0.1)',
+        borderWidth: 2, pointRadius: 5,
+        pointBackgroundColor: data.map(v => v > 2 ? '#ef4444' : v > 1.5 ? '#F59E0B' : '#4ade80'),
+        tension: 0.3
+      }]
+    },
+    options: {
+      ...chartOptions({ yLabel: '' }),
+      plugins: {
+        legend: { display: false },
+        annotation: {
+          annotations: {
+            high: { type: 'line', yMin: 2, yMax: 2, borderColor: 'rgba(239,68,68,0.4)', borderWidth: 1, borderDash: [4,3] },
+            mod:  { type: 'line', yMin: 1.5, yMax: 1.5, borderColor: 'rgba(245,158,11,0.4)', borderWidth: 1, borderDash: [4,3] }
+          }
+        }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 6. GRÁFICO EVOLUÇÃO FTP/eFTP ────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartFtp = null;
+function renderFtpChart() {
+  // Usar histórico de FTP guardado no localStorage
+  const ftpHistory = JSON.parse(localStorage.getItem('ftp_history') || '[]');
+  const currentFtp = appState.athleteData?.ftp;
+  const today      = new Date().toISOString().split('T')[0];
+
+  // Guardar FTP actual se ainda não existe para hoje
+  if (currentFtp && (!ftpHistory.length || ftpHistory[ftpHistory.length-1].date !== today)) {
+    ftpHistory.push({ date: today, ftp: currentFtp, eftp: appState.athleteData?.eftp || null });
+    if (ftpHistory.length > 180) ftpHistory.shift();
+    localStorage.setItem('ftp_history', JSON.stringify(ftpHistory));
+  }
+
+  const emptyEl = document.getElementById('chart-ftp-empty');
+  if (ftpHistory.length < 2) {
+    emptyEl.style.display = '';
+    document.getElementById('chart-ftp').style.display = 'none';
+    return;
+  }
+  emptyEl.style.display = 'none';
+  document.getElementById('chart-ftp').style.display = '';
+
+  const labels  = ftpHistory.map(p => p.date.slice(5));
+  const ftpData = ftpHistory.map(p => p.ftp);
+  const eftpData= ftpHistory.map(p => p.eftp);
+
+  const ctx = document.getElementById('chart-ftp').getContext('2d');
+  if (chartFtp) chartFtp.destroy();
+  chartFtp = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'FTP', data: ftpData, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.08)', borderWidth: 2, pointRadius: 3, tension: 0.2 },
+        { label: 'eFTP', data: eftpData, borderColor: '#94a3b8', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 2, tension: 0.2, borderDash: [4,3] }
+      ]
+    },
+    options: chartOptions({ yLabel: 'W' })
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 9. CALENDÁRIO SEMANAL ───────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function calNav(dir) {
+  calWeekOffset += dir;
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const workouts = appState.workouts || [];
+
+  // Segunda-feira da semana actual + offset
+  const monday = new Date(today);
+  const day    = today.getDay() === 0 ? 6 : today.getDay() - 1;
+  monday.setDate(today.getDate() - day + calWeekOffset * 7);
+
+  const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+
+  // Título
+  const fmt = d => d.toLocaleDateString('pt-PT', { day: '2-digit', month: 'short' });
+  document.getElementById('cal-title').textContent = `${fmt(monday)} — ${fmt(sunday)}`;
+
+  // Botão "›" desactivado se já na semana actual ou futura
+  document.querySelector('.cal-nav-btn:last-child').disabled = calWeekOffset >= 0;
+
+  const grid = document.getElementById('cal-grid');
+  const days = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+  grid.innerHTML = '';
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday); d.setDate(monday.getDate() + i);
+    const isToday = d.getTime() === today.getTime();
+    const isFuture = d > today;
+
+    // Treinos neste dia
+    const dayWorkouts = workouts.filter(w => {
+      const wd = new Date(w.start_date_local); wd.setHours(0,0,0,0);
+      return wd.getTime() === d.getTime();
+    });
+
+    const el = document.createElement('div');
+    el.className = `cal-day${isToday ? ' today' : ''}`;
+
+    let inner = `<div class="cal-day-name">${days[i]}</div><div class="cal-day-num">${d.getDate()}</div>`;
+
+    if (dayWorkouts.length) {
+      dayWorkouts.forEach(w => {
+        const tss  = Math.round(w.icu_training_load || 0);
+        const mins = Math.round((w.moving_time || w.elapsed_time || 0) / 60);
+        inner += `<div class="cal-workout done" title="${w.name || 'Treino'}">${mins}min · ${tss}TSS</div>`;
+      });
+    } else if (!isFuture) {
+      inner += `<div class="cal-workout rest">Descanso</div>`;
+    }
+
+    // Se é hoje e há recomendação da IA
+    if (isToday && appState.recommendations?.length) {
+      const rec = appState.recommendations.find(r => r.isRecomendado);
+      if (rec && !dayWorkouts.length) {
+        inner += `<div class="cal-workout" style="background:rgba(245,158,11,0.15);color:var(--amber)">IA: ${rec.title}</div>`;
+      }
+    }
+
+    el.innerHTML = inner;
+    grid.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 7. HISTÓRICO ANÁLISES IA (Redis) ────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function renderAiHistory() {
+  const container = document.getElementById('feat-ai-history');
+  try {
+    const res  = await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get_history' })
+    });
+    const data = await res.json();
+    const history = data.history || [];
+
+    if (!history.length) {
+      container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Ainda não existem análises guardadas</div>';
+      return;
+    }
+
+    container.innerHTML = history.slice(0, 7).map(item => `
+      <div class="ai-history-item">
+        <div class="ai-history-header">
+          <div class="ai-history-date">📅 ${new Date(item.ts).toLocaleDateString('pt-PT', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}</div>
+          <div class="ai-history-rec">⭐ ${item.recomendado}</div>
+        </div>
+        <div class="ai-history-just">${item.justificacao || '—'}</div>
+        <div style="font-size:10px;color:var(--muted2);margin-top:4px">CTL ${item.ctl||'?'} · ATL ${item.atl||'?'} · TSB ${item.tsb||'?'} · ${item.model||'?'}</div>
+      </div>`).join('');
+  } catch(e) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Erro ao carregar histórico</div>';
+  }
+}
+
+// Guardar análise no Redis após gerar recomendações
+async function saveAnalysisToHistory(analise, athleteData, model) {
+  try {
+    await fetch(`${API_BASE}/ai-counter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: CONFIG.uploadSecret,
+        action: 'save_history',
+        entry: {
+          ts:           new Date().toISOString(),
+          recomendado:  analise.recomendado,
+          justificacao: analise.justificacao_detalhada,
+          analise_geral:analise.analise_geral,
+          ctl:          Math.round(athleteData.ctl || 0),
+          atl:          Math.round(athleteData.atl || 0),
+          tsb:          Math.round((athleteData.ctl||0) - (athleteData.atl||0)),
+          model
+        }
+      })
+    });
+  } catch(e) { console.warn('Erro ao guardar histórico IA:', e.message); }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 8. COMPARAÇÃO PLANEADO VS EXECUTADO ─────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderCompare() {
+  const container = document.getElementById('feat-compare');
+  const planned   = appState.lastPlannedWorkout; // guardado quando se gera ZWO
+  const workouts  = appState.workouts || [];
+
+  if (!planned) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e exporta um treino para ver a comparação</div>';
+    return;
+  }
+
+  // Procurar treino executado no mesmo dia ou no dia seguinte
+  const planDate = new Date(planned.ts); planDate.setHours(0,0,0,0);
+  const executed = workouts.find(w => {
+    const d = new Date(w.start_date_local); d.setHours(0,0,0,0);
+    return Math.abs(d - planDate) <= 86400000;
+  });
+
+  if (!executed) {
+    container.innerHTML = `
+      <div class="ai-history-item">
+        <div class="ai-history-header">
+          <div class="ai-history-date">📋 Planeado: ${planDate.toLocaleDateString('pt-PT')}</div>
+          <div class="ai-history-rec">${planned.title}</div>
+        </div>
+        <div style="color:var(--text-3);font-size:12px;margin-top:6px">Ainda não encontrado treino executado nesta data no Intervals.icu</div>
+      </div>`;
+    return;
+  }
+
+  const execMins  = Math.round((executed.moving_time || executed.elapsed_time || 0) / 60);
+  const execNP    = Math.round(executed.icu_weighted_avg_watts || 0);
+  const execTSS   = Math.round(executed.icu_training_load || 0);
+  const execIF    = executed.icu_intensity ? executed.icu_intensity.toFixed(2) : '—';
+  const planIF    = planned.intensity ? (planned.intensity / 100).toFixed(2) : '—';
+
+  const durDelta  = execMins - planned.duration;
+  const tssDelta  = execTSS  - planned.tss;
+
+  const deltaClass = (v, tol) => Math.abs(v) <= tol ? 'ok' : Math.abs(v) <= tol*2 ? 'warn' : 'bad';
+  const sign = v => v >= 0 ? `+${v}` : `${v}`;
+
+  container.innerHTML = `
+    <div class="ai-history-item">
+      <div class="ai-history-header">
+        <div class="ai-history-date">📋 ${planDate.toLocaleDateString('pt-PT')}</div>
+        <div class="ai-history-rec">${planned.title}</div>
+      </div>
+      <div class="compare-row" style="margin-top:10px">
+        <div class="compare-col">
+          <div class="compare-lbl">Planeado</div>
+          <div class="compare-val">${planned.duration}min · ${planned.tss} TSS · IF ${planIF}</div>
+        </div>
+        <div class="compare-col">
+          <div class="compare-lbl">Executado</div>
+          <div class="compare-val">${execMins}min · ${execTSS} TSS · IF ${execIF} · ${execNP}W</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <span class="compare-delta ${deltaClass(durDelta,5)}">Duração: ${sign(durDelta)}min</span>
+        <span class="compare-delta ${deltaClass(tssDelta,10)}">TSS: ${sign(tssDelta)}</span>
+      </div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── 12. PREVISÃO TSB 7 DIAS ─────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function renderTsbForecast() {
+  const container = document.getElementById('feat-tsb-forecast');
+  const a         = appState.athleteData;
+  const recs      = appState.recommendations;
+
+  if (!a || !recs?.length) {
+    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div>';
+    return;
+  }
+
+  const rec    = recs.find(r => r.isRecomendado) || recs[0];
+  let ctl = a.ctl || 0;
+  let atl = a.atl || 0;
+
+  const days = ['Hoje','Amanhã','D+2','D+3','D+4','D+5','D+6'];
+  const html = days.map((label, i) => {
+    // Hoje: se fizer o treino recomendado
+    // Restantes: assumir padrão baseado no TSS médio das últimas 2 semanas
+    const workouts   = appState.workouts || [];
+    const avgTss     = workouts.slice(0, 14).reduce((s, w) => s + (w.icu_training_load || 0), 0) / Math.max(workouts.slice(0,14).length, 1);
+    const tssToday   = i === 0 ? (rec.tss || 0) : (i % 3 === 0 ? 0 : avgTss * 0.6); // padrão: 2 em 3 dias treino, 1 descanso
+
+    ctl = ctl + (tssToday - ctl) / 42;
+    atl = atl + (tssToday - atl) / 7;
+    const tsb = parseFloat((ctl - atl).toFixed(1));
+
+    const cls = tsb > 5 ? 'positive' : tsb < -10 ? 'negative' : 'neutral';
+    const sign = tsb > 0 ? '+' : '';
+
+    return `<div class="tsb-day">
+      <div class="tsb-day-name">${label}</div>
+      <div class="tsb-day-val ${cls}">${sign}${tsb}</div>
+    </div>`;
+  }).join('');
+
+  container.innerHTML = `<div class="tsb-forecast">${html}</div>
+    <div style="font-size:10px;color:var(--text-4);margin-top:8px">* Assumindo treino recomendado hoje + padrão médio dos próximos dias</div>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── CHART OPTIONS HELPER ────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function chartOptions({ yLabel = '', zero = false } = {}) {
+  return {
+    responsive: true,
+    maintainAspectRatio: true,
+    interaction: { intersect: false, mode: 'index' },
+    scales: {
+      x: {
+        grid: { color: 'rgba(12,12,16,0.06)' },
+        ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 11 }, maxTicksLimit: 8 }
+      },
+      y: {
+        grid: { color: 'rgba(12,12,16,0.06)' },
+        ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 11 } },
+        title: { display: !!yLabel, text: yLabel, color: 'rgba(12,12,16,0.3)', font: { size: 10 } },
+        beginAtZero: zero
+      }
+    },
+    plugins: {
+      legend: {
+        display: true,
+        labels: { color: 'rgba(12,12,16,0.55)', font: { size: 12 }, boxWidth: 12, padding: 12 }
+      },
+      tooltip: {
+        backgroundColor: 'rgba(17,17,24,0.95)',
+        borderColor: 'rgba(255,255,255,0.1)', borderWidth: 0.5,
+        titleColor: 'rgba(245,242,235,0.9)', bodyColor: 'rgba(245,242,235,0.7)',
+        titleFont: { size: 11 }, bodyFont: { size: 11 }, padding: 10
+      }
+    }
+  };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── TABELA SEMANAL — Km & Altimetria ────────────────────────
+// ═══════════════════════════════════════════════════════════
+
+function renderWeeklyTable() {
+  const workouts = appState.workouts || [];
+  if (!workouts.length) return;
+
+  const tbody      = document.getElementById('weekly-tbody');
+  const yearSelect = document.getElementById('weekly-year-select');
+  if (!tbody || !yearSelect) return;
+
+  // Semana começa no domingo (getDay() === 0)
+  function getWeekStart(date) {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    const day = d.getDay(); // 0=Dom, 1=Seg, ...
+    d.setDate(d.getDate() - day);
+    return d;
+  }
+
+  function getWeekEnd(weekStart) {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + 6);
+    d.setHours(23, 59, 59, 999);
+    return d;
+  }
+
+  function fmtDate(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  function fmtDuration(secs) {
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    return h > 0 ? `${h}h${m > 0 ? m + 'min' : ''}` : `${m}min`;
+  }
+
+  // Descobrir anos disponíveis
+  const years = [...new Set(workouts.map(w =>
+    new Date(w.start_date_local).getFullYear()
+  ))].sort((a, b) => b - a);
+
+  // Popular dropdown anos (só se vazio)
+  if (yearSelect.options.length === 0) {
+    years.forEach(y => {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = y;
+      yearSelect.appendChild(opt);
+    });
+  }
+
+  const selectedYear = parseInt(yearSelect.value) || years[0];
+
+  // Filtrar workouts do ano seleccionado
+  const yearWorkouts = workouts.filter(w =>
+    new Date(w.start_date_local).getFullYear() === selectedYear
+  );
+
+  // Agrupar por semana (domingo a sábado)
+  const weekMap = new Map();
+
+  yearWorkouts.forEach(w => {
+    const d         = new Date(w.start_date_local);
+    const weekStart = getWeekStart(d);
+    const key       = weekStart.toISOString().split('T')[0];
+
+    if (!weekMap.has(key)) {
+      weekMap.set(key, {
+        weekStart,
+        weekEnd: getWeekEnd(weekStart),
+        km:   0,
+        elev: 0,
+        tss:  0,
+        time: 0,
+        acts: 0
+      });
+    }
+    const entry = weekMap.get(key);
+    entry.km   += (w.distance || 0) / 1000;
+    entry.elev += (w.total_elevation_gain || 0);
+    entry.tss  += (w.icu_training_load || 0);
+    entry.time += (w.moving_time || w.elapsed_time || 0);
+    entry.acts += 1;
+  });
+
+  // Ordenar por semana (mais recente primeiro)
+  const weeks = [...weekMap.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([, v]) => v);
+
+  // Semana actual
+  const today         = new Date();
+  const thisWeekStart = getWeekStart(today);
+  const thisWeek      = weeks.find(w =>
+    w.weekStart.getTime() === thisWeekStart.getTime()
+  );
+
+  // Actualizar cabeçalho semana actual (Features)
+  const header = document.getElementById('weekly-current-header');
+  const hdrWeek = document.getElementById('header-week');
+
+  function setWeekData(w, isEmpty) {
+    const range = isEmpty
+      ? `${fmtDate(thisWeekStart)} – ${fmtDate(getWeekEnd(thisWeekStart))}`
+      : `${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}`;
+    const km   = isEmpty ? '0 km'  : w.km.toFixed(1) + ' km';
+    const elev = isEmpty ? '0 m'   : Math.round(w.elev) + ' m';
+    const acts = isEmpty ? '0'     : w.acts;
+    const tss  = isEmpty ? '0'     : Math.round(w.tss);
+
+    // Features header
+    if (header) {
+      header.style.display = 'flex';
+      document.getElementById('weekly-current-range').textContent = range;
+      document.getElementById('weekly-current-km').textContent    = km;
+      document.getElementById('weekly-current-elev').textContent  = elev;
+      document.getElementById('weekly-current-acts').textContent  = acts;
+      document.getElementById('weekly-current-tss').textContent   = tss;
+    }
+
+    // Global header (desktop)
+    if (hdrWeek) {
+      hdrWeek.style.display = 'flex';
+      document.getElementById('hw-range').textContent = range;
+      document.getElementById('hw-km').textContent    = km;
+      document.getElementById('hw-elev').textContent  = elev;
+      document.getElementById('hw-acts').textContent  = acts;
+      document.getElementById('hw-tss').textContent   = tss;
+    }
+  }
+
+  if (thisWeek) {
+    setWeekData(thisWeek, false);
+  } else if (selectedYear === today.getFullYear()) {
+    setWeekData(null, true);
+  } else {
+    if (header) header.style.display = 'none';
+    if (hdrWeek) hdrWeek.style.display = 'none';
+  }
+
+  // Calcular totais do ano
+  const totalKm   = weeks.reduce((s, w) => s + w.km,   0);
+  const totalElev = weeks.reduce((s, w) => s + w.elev, 0);
+  const totalTss  = weeks.reduce((s, w) => s + w.tss,  0);
+  const totalTime = weeks.reduce((s, w) => s + w.time, 0);
+  const totalActs = weeks.reduce((s, w) => s + w.acts, 0);
+
+  if (!weeks.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--muted)">Sem dados para ${selectedYear}</td></tr>`;
+    return;
+  }
+
+  // Máximo de km para barra visual
+  const maxKm = Math.max(...weeks.map(w => w.km));
+
+  tbody.innerHTML = weeks.map(w => {
+    const isCurrent = thisWeek && w.weekStart.getTime() === thisWeek.weekStart.getTime();
+    const barW      = maxKm > 0 ? (w.km / maxKm * 100).toFixed(0) : 0;
+    const rowStyle  = isCurrent
+      ? 'background:var(--orange-dim);'
+      : '';
+
+    return `<tr style="${rowStyle}">
+      <td style="font-family:'JetBrains Mono',monospace;font-size:11px;white-space:nowrap">
+        ${isCurrent ? '<span style="color:var(--orange);font-weight:600">▶ </span>' : ''}
+        ${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}
+      </td>
+      <td style="text-align:right">
+        <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
+          <div style="width:40px;height:3px;background:var(--border);border-radius:1px;overflow:hidden">
+            <div style="width:${barW}%;height:100%;background:var(--orange);border-radius:1px"></div>
+          </div>
+          <span style="font-weight:600;color:var(--ink);font-size:12px;min-width:52px;text-align:right">${w.km.toFixed(1)} km</span>
+        </div>
+      </td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(w.elev) > 0 ? Math.round(w.elev) + ' m' : '—'}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${w.acts}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(w.tss)}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${w.time > 0 ? fmtDuration(w.time) : '—'}</td>
+    </tr>`;
+  }).join('') + `
+    <tr style="background:var(--paper3);font-weight:600">
+      <td style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">TOTAL ${selectedYear}</td>
+      <td style="text-align:right;font-size:12px;color:var(--orange);font-weight:700">${totalKm.toFixed(1)} km</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-weight:600">${Math.round(totalElev) > 0 ? Math.round(totalElev) + ' m' : '—'}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${totalActs}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2)">${Math.round(totalTss)}</td>
+      <td style="text-align:right;font-size:12px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${totalTime > 0 ? fmtDuration(totalTime) : '—'}</td>
+    </tr>`;
+}
+
+// Popular header global com dados da semana actual (chamado após sync)
+function renderWeeklyHeaderFromState() {
+  const workouts = appState.workouts || [];
+  if (!workouts.length) return;
+
+  function getWeekStart(date) {
+    const d = new Date(date); d.setHours(0,0,0,0);
+    d.setDate(d.getDate() - d.getDay()); return d;
+  }
+  function getWeekEnd(ws) {
+    const d = new Date(ws); d.setDate(d.getDate() + 6); d.setHours(23,59,59,999); return d;
+  }
+  function fmtDate(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  const today     = new Date(); today.setHours(0,0,0,0);
+  const wsStart   = getWeekStart(today);
+  const wsEnd     = getWeekEnd(wsStart);
+
+  const thisWeekWorkouts = workouts.filter(w => {
+    const d = new Date(w.start_date_local); d.setHours(0,0,0,0);
+    return d >= wsStart && d <= wsEnd;
+  });
+
+  const km   = thisWeekWorkouts.reduce((s, w) => s + (w.distance||0)/1000, 0);
+  const elev = thisWeekWorkouts.reduce((s, w) => s + (w.total_elevation_gain||0), 0);
+  const tss  = thisWeekWorkouts.reduce((s, w) => s + (w.icu_training_load||0), 0);
+  const acts = thisWeekWorkouts.length;
+
+  const hdrWeek = document.getElementById('header-week');
+  if (!hdrWeek) return;
+
+  hdrWeek.style.display = 'flex';
+  document.getElementById('hw-range').textContent = `${fmtDate(wsStart)} – ${fmtDate(wsEnd)}`;
+  document.getElementById('hw-km').textContent    = km.toFixed(1) + ' km';
+  document.getElementById('hw-elev').textContent  = Math.round(elev) + ' m';
+  document.getElementById('hw-acts').textContent  = acts;
+  document.getElementById('hw-tss').textContent   = Math.round(tss);
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── ALERTA OVERREACHING ─────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function checkOverreaching() {
+  const a       = appState.athleteData;
+  const banner  = document.getElementById('overreaching-banner');
+  const title   = document.getElementById('overreaching-title');
+  const msg     = document.getElementById('overreaching-msg');
+  if (!a || !banner) return;
+
+  const tsb      = Math.round((a.ctl || 0) - (a.atl || 0));
+  const rampRate = a.rampRate || 0;
+  const alerts   = [];
+
+  if (rampRate > 7) {
+    alerts.push(`Ramp Rate de <strong>${rampRate.toFixed(1)} CTL/semana</strong> — carga a aumentar demasiado rápido. Risco elevado de lesão ou overtraining.`);
+  } else if (rampRate > 5) {
+    alerts.push(`Ramp Rate de <strong>${rampRate.toFixed(1)} CTL/semana</strong> — acima do recomendado (máx. 5). Considera reduzir o volume esta semana.`);
+  }
+
+  if (tsb < -30) {
+    alerts.push(`TSB de <strong>${tsb}</strong> — fadiga muito elevada. O corpo precisa de recuperação antes de qualquer esforço intenso.`);
+  } else if (tsb < -20) {
+    alerts.push(`TSB de <strong>${tsb}</strong> — zona de sobrecarga. Privilegia treinos de recuperação ou endurance leve.`);
+  }
+
+  if (alerts.length) {
+    banner.style.display = '';
+    title.textContent = alerts.length > 1 ? 'Múltiplos alertas de sobrecarga' : 'Alerta de sobrecarga';
+    msg.innerHTML = alerts.join('<br>');
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── FASE DE TREINO ──────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+function detectTrainingPhase() {
+  const workouts = appState.workouts || [];
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const cutoff   = new Date(today.getTime() - 21 * 86400000);
+
+  const recent = workouts.filter(w => new Date(w.start_date_local) >= cutoff);
+  if (recent.length < 3) return { fase: '---', sub: 'Dados insuficientes', color: 'var(--muted)' };
+
+  // Calcular métricas dos últimos 21 dias
+  const totalTSS  = recent.reduce((s, w) => s + (w.icu_training_load || 0), 0);
+  const avgTSS    = totalTSS / 21; // TSS médio diário
+  const avgIF     = recent.filter(w => w.icu_intensity).reduce((s, w) => s + w.icu_intensity, 0) / Math.max(recent.filter(w => w.icu_intensity).length, 1);
+  const avgDur    = recent.reduce((s, w) => s + (w.moving_time || 0), 0) / recent.length / 3600; // horas médias
+
+  // Detectar fase baseada em IF médio e volume
+  let fase, sub, color;
+
+  if (avgIF >= 0.80) {
+    fase  = '⚡ Intensidade';
+    sub   = `IF médio ${avgIF.toFixed(2)} — treinos de qualidade dominam`;
+    color = 'var(--red)';
+  } else if (avgIF >= 0.70 && avgDur >= 1.2) {
+    fase  = '🏔️ Base + Qualidade';
+    sub   = `IF ${avgIF.toFixed(2)}, ${avgDur.toFixed(1)}h médias — fase mista`;
+    color = 'var(--orange)';
+  } else if (avgIF < 0.65 && avgDur >= 1.0) {
+    fase  = '📦 Volume';
+    sub   = `IF ${avgIF.toFixed(2)}, ${avgDur.toFixed(1)}h médias — acumulação aeróbica`;
+    color = 'var(--green)';
+  } else if (avgTSS < 25 || recent.length <= 4) {
+    fase  = '🔄 Recuperação';
+    sub   = `TSS diário baixo (${avgTSS.toFixed(0)}) — fase de descanso`;
+    color = 'var(--blue)';
+  } else {
+    fase  = '📊 Manutenção';
+    sub   = `IF ${avgIF.toFixed(2)}, TSS/dia ${avgTSS.toFixed(0)} — carga estável`;
+    color = 'var(--muted2)';
+  }
+
+  return { fase, sub, color };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── GRÁFICO VOLUME SEMANAL ──────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let chartVolume = null;
+
+function renderVolumeChart() {
+  const workouts   = appState.workouts || [];
+  if (!workouts.length) return;
+
+  const yearSelect = document.getElementById('chart-volume-year');
+  if (!yearSelect) return;
+
+  // Popular dropdown se vazio
+  if (yearSelect.options.length === 0) {
+    const years = [...new Set(workouts.map(w => new Date(w.start_date_local).getFullYear()))].sort((a,b) => b-a);
+    years.forEach(y => {
+      const opt = document.createElement('option');
+      opt.value = y; opt.textContent = y;
+      yearSelect.appendChild(opt);
+    });
+  }
+
+  const selectedYear = parseInt(yearSelect.value) || new Date().getFullYear();
+
+  function getWeekStart(date) {
+    const d = new Date(date); d.setHours(0,0,0,0);
+    d.setDate(d.getDate() - d.getDay()); return d;
+  }
+  function fmtWeek(d) {
+    return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+  }
+
+  // Agrupar por semana
+  const weekMap = new Map();
+  workouts
+    .filter(w => new Date(w.start_date_local).getFullYear() === selectedYear)
+    .forEach(w => {
+      const ws  = getWeekStart(new Date(w.start_date_local));
+      const key = ws.toISOString().split('T')[0];
+      if (!weekMap.has(key)) weekMap.set(key, { ws, km: 0, tss: 0, elev: 0 });
+      const e = weekMap.get(key);
+      e.km   += (w.distance || 0) / 1000;
+      e.tss  += (w.icu_training_load || 0);
+      e.elev += (w.total_elevation_gain || 0);
+    });
+
+  const weeks  = [...weekMap.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  const labels = weeks.map(([,v]) => fmtWeek(v.ws));
+  const kmData = weeks.map(([,v]) => parseFloat(v.km.toFixed(1)));
+  const tssData= weeks.map(([,v]) => Math.round(v.tss));
+
+  const ctx = document.getElementById('chart-volume')?.getContext('2d');
+  if (!ctx) return;
+  if (chartVolume) chartVolume.destroy();
+
+  chartVolume = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Km',
+          data: kmData,
+          backgroundColor: 'rgba(232,93,4,0.7)',
+          borderRadius: 3,
+          yAxisID: 'y'
+        },
+        {
+          label: 'TSS',
+          data: tssData,
+          type: 'line',
+          borderColor: 'rgba(12,12,16,0.4)',
+          backgroundColor: 'transparent',
+          borderWidth: 1.5,
+          pointRadius: 2,
+          tension: 0.3,
+          yAxisID: 'y2'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      interaction: { intersect: false, mode: 'index' },
+      scales: {
+        x: {
+          grid: { color: 'rgba(12,12,16,0.06)' },
+          ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 10 }, maxTicksLimit: 12 }
+        },
+        y: {
+          position: 'left',
+          grid: { color: 'rgba(12,12,16,0.06)' },
+          ticks: { color: 'rgba(12,12,16,0.4)', font: { size: 10 } },
+          title: { display: true, text: 'km', color: 'rgba(12,12,16,0.3)', font: { size: 9 } }
+        },
+        y2: {
+          position: 'right',
+          grid: { display: false },
+          ticks: { color: 'rgba(12,12,16,0.3)', font: { size: 10 } },
+          title: { display: true, text: 'TSS', color: 'rgba(12,12,16,0.3)', font: { size: 9 } }
+        }
+      },
+      plugins: {
+        legend: { labels: { color: 'rgba(12,12,16,0.55)', font: { size: 11 }, boxWidth: 12, padding: 12 } },
+        tooltip: {
+          backgroundColor: 'rgba(12,12,16,0.9)',
+          titleColor: 'rgba(245,242,235,0.9)', bodyColor: 'rgba(245,242,235,0.7)',
+          titleFont: { size: 12 }, bodyFont: { size: 11 }, padding: 10,
+          callbacks: { label: c => c.dataset.label === 'Km' ? ` ${c.raw} km` : ` ${c.raw} TSS` }
+        }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── PLANO 7 DIAS ────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+let plan7Data = null;
+
+async function generatePlan7() {
+  const btn      = document.getElementById('btn-plan7-analyze');
+  const progress = document.getElementById('plan7-progress');
+  const label    = document.getElementById('plan7-progress-label');
+  const fill     = document.getElementById('plan7-progress-fill');
+  const grid     = document.getElementById('plan7-grid');
+  const exportBtn= document.getElementById('btn-plan7-export');
+
+  btn.disabled = true;
+  progress.style.display = '';
+  fill.style.width = '10%';
+  label.textContent = 'A sincronizar dados...';
+
+  try {
+    await fetchIntervalsData();
+    fill.style.width = '30%';
+    label.textContent = 'A gerar plano de 7 dias com IA...';
+
+    const ftp = getActiveFtp();
+    const dur = parseInt(document.getElementById('duration-select').value);
+
+    const res = await fetch(`${API_BASE}/generate-plan7`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        athleteData:    {...(appState.athleteData||{}), ftp},
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration:       dur,
+        model:          selectedModel,
+        provider:       selectedProvider
+      })
+    });
+
+    fill.style.width = '90%';
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar plano');
+
+    plan7Data = data;
+    fill.style.width = '100%';
+    label.textContent = 'Plano gerado!';
+
+    renderPlan7(data);
+    exportBtn.style.display = '';
+    document.getElementById('btn-plan7-mywhoosh').style.display = '';
+
+    // Actualizar range de datas
+    const today = new Date();
+    const end   = new Date(today); end.setDate(today.getDate()+6);
+    document.getElementById('plan7-date-range').textContent =
+      `${today.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})} — ${end.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})}`;
+
+    // Agendar notificação push se permitido
+    schedulePushNotification(data.plano);
+
+  } catch(err) {
+    label.textContent = 'Erro: ' + err.message;
+    fill.style.background = 'var(--red)';
+  } finally {
+    setTimeout(() => { progress.style.display = 'none'; fill.style.width='0%'; fill.style.background='var(--orange)'; }, 2000);
+    btn.disabled = false;
+  }
+}
+
+const ICONS7 = {
+  recovery:'🔄', endurance:'📊', tempo:'🎵', sweetspot:'🎯',
+  threshold:'💪', overunder:'🔀', vo2max:'⚡', anaerobic:'🚀', sprint:'💥', descanso:'😴'
+};
+
+function renderPlan7(data) {
+  const grid  = document.getElementById('plan7-grid');
+  const plano = data.plano || [];
+
+  grid.innerHTML = plano.map(day => {
+    if (day.descanso) {
+      return `<div style="background:var(--paper2);border:0.5px solid var(--border);border-radius:10px;padding:14px 16px;display:flex;gap:14px;align-items:center">
+        <div style="font-size:28px;flex-shrink:0">😴</div>
+        <div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:2px">DIA ${day.dia}</div>
+          <div style="font-size:16px;font-weight:600;color:var(--ink)">Descanso</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">${day.justificacao||''}</div>
+        </div>
+      </div>`;
+    }
+
+    const typeKey = day.tipo.toLowerCase().replace(/\s+/g,'').replace('-','');
+    const icon = ICONS7[typeKey] || '🚴';
+    const miniViz = buildIntervalBars({rawIntervals: day.rawIntervals}, 22);
+
+    return `<div style="background:var(--paper2);border:0.5px solid var(--border);border-radius:10px;overflow:hidden" id="plan7-day-${day.dia}">
+      <div style="display:grid;grid-template-columns:90px 1fr auto;align-items:center;gap:10px;padding:12px 14px;cursor:pointer" onclick="togglePlan7Detail(${day.dia})">
+        <div>
+          <div style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:2px">DIA ${day.dia}</div>
+          <div style="font-size:14px;font-weight:600;color:var(--ink)">${icon} ${day.tipo}</div>
+          <div style="font-size:10px;color:var(--orange);font-family:'JetBrains Mono',monospace;margin-top:1px">${day.intensity}% · ${day.power}W</div>
+        </div>
+        <div style="flex:1;min-width:0">${miniViz}</div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:100px">
+          <div style="display:flex;gap:4px;align-items:baseline">
+            <span style="font-size:14px;font-weight:600;color:var(--ink)">${day.tss} TSS</span>
+            <span style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace">${day.duration}min</span>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="wk-btn-zwo" onclick="event.stopPropagation();downloadPlan7ZWO(${day.dia})">📥 .zwo</button>
+            <button class="wk-btn-detail" id="plan7-detail-btn-${day.dia}">▼</button>
+          </div>
+        </div>
+      </div>
+      <div id="plan7-detail-${day.dia}" style="display:none;border-top:0.5px solid var(--border);padding:12px 14px;background:var(--paper)">
+        <div class="wk-struct">${day.description}</div>
+        <div class="wk-just">${day.justificacao||''}</div>
+        ${day.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);margin-top:8px;line-height:1.5;padding:8px 0;border-top:0.5px solid var(--border)">📍 ${day.contexto_hoje}</div>` : ''}
+        ${day.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;margin-top:4px;line-height:1.5">💬 ${day.motivacao}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function togglePlan7Detail(dia) {
+  const detail = document.getElementById(`plan7-detail-${dia}`);
+  const btn    = document.getElementById(`plan7-detail-btn-${dia}`);
+  if (!detail) return;
+  const open = detail.style.display !== 'none';
+  detail.style.display = open ? 'none' : 'block';
+  if (btn) btn.textContent = open ? '▼' : '▲';
+}
+
+function downloadPlan7ZWO(dia) {
+  if (!plan7Data) return;
+  const day = plan7Data.plano.find(d => d.dia === dia);
+  if (!day || day.descanso) return;
+  const blob = new Blob([day.zwoContent], {type:'application/xml'});
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a'); a.href=url; a.download=day.zwoName;
+  document.body.appendChild(a); a.click(); URL.revokeObjectURL(url); a.remove();
+}
+
+async function uploadPlan7ToMyWhoosh() {
+  if (!plan7Data) return;
+  const btn = document.getElementById('btn-plan7-mywhoosh');
+  btn.disabled = true;
+
+  const treinos = plan7Data.plano.filter(d => !d.descanso && d.zwoContent);
+  let enviados = 0, erros = 0;
+
+  for (const day of treinos) {
+    btn.textContent = `📤 A enviar ${day.dia}/7...`;
+    try {
+      const res = await fetch(`${API_BASE}/mywhoosh-upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret:      CONFIG.uploadSecret,
+          zwoContent:  day.zwoContent,
+          workoutName: day.zwoName.replace('.zwo',''),
+          ftp:         getActiveFtp() || 200
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) { enviados++; }
+      else { erros++; console.warn(`Erro dia ${day.dia}:`, data.error); }
+    } catch(e) { erros++; }
+    // Pausa entre uploads para não sobrecarregar a API
+    await new Promise(r => setTimeout(r, 1500));
+  }
+
+  btn.disabled = false;
+  if (erros === 0) {
+    btn.textContent = `✅ ${enviados} treinos enviados!`;
+    setTimeout(() => { btn.textContent = '📤 Enviar tudo MyWhoosh'; }, 3000);
+    showAlert(`✅ ${enviados} treinos enviados para o MyWhoosh!`, 'success');
+  } else {
+    btn.textContent = `⚠️ ${enviados} enviados, ${erros} erros`;
+    setTimeout(() => { btn.textContent = '📤 Enviar tudo MyWhoosh'; }, 4000);
+    showAlert(`${enviados} enviados, ${erros} com erro.`, 'error');
+  }
+}
+
+async function exportPlan7() {
+  if (!plan7Data) return;
+  const btn = document.getElementById('btn-plan7-export');
+  btn.disabled = true; btn.textContent = '⏳ A preparar...';
+
+  try {
+    // Usar JSZip via CDN (carregado dinamicamente)
+    if (!window.JSZip) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        s.onload = resolve; s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    const zip = new window.JSZip();
+    plan7Data.plano.forEach(day => {
+      if (!day.descanso && day.zwoContent) {
+        zip.file(day.zwoName, day.zwoContent);
+      }
+    });
+
+    const content = await zip.generateAsync({type:'blob'});
+    const today   = new Date().toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'_');
+    const url     = URL.createObjectURL(content);
+    const a       = document.createElement('a'); a.href=url; a.download=`plano_7dias_${today}.zip`;
+    document.body.appendChild(a); a.click(); URL.revokeObjectURL(url); a.remove();
+    btn.textContent = '✅ Exportado!';
+    setTimeout(() => { btn.textContent = '📦 Exportar todos (.zip)'; btn.disabled = false; }, 2000);
+  } catch(err) {
+    btn.textContent = '❌ Erro';
+    setTimeout(() => { btn.textContent = '📦 Exportar todos (.zip)'; btn.disabled = false; }, 2000);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── ANÁLISE PÓS-TREINO ──────────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function runPostTrainingAnalysis() {
+  const btn       = document.getElementById('btn-post-analysis');
+  const container = document.getElementById('post-analysis-result');
+  btn.disabled = true;
+  btn.textContent = '⏳ A sincronizar...';
+  container.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:16px">A sincronizar e analisar...</div>';
+
+  try {
+    // Sincronizar primeiro
+    await fetchIntervalsData();
+    btn.textContent = '⏳ A analisar...';
+
+    const workouts = appState.workouts || [];
+    if (!workouts.length) throw new Error('Sem treinos para analisar.');
+
+    // Treino mais recente
+    const latest = [...workouts].sort((a,b) => new Date(b.start_date_local) - new Date(a.start_date_local))[0];
+
+    // Treino planeado (qualquer da lista dos 9)
+    const planned = appState.lastPlannedWorkout || null;
+
+    const res = await fetch(`${API_BASE}/post-training-analysis`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        executedWorkout: latest,
+        plannedWorkout:  planned,
+        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp()},
+        model:           selectedModel,
+        provider:        selectedProvider
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro na análise');
+
+    renderPostAnalysis(latest, planned, data.analysis);
+  } catch(err) {
+    container.innerHTML = `<div style="color:var(--red);font-size:12px;padding:12px">${err.message}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '🧠 Analisar pós-treino';
+  }
+}
+
+function renderPostAnalysis(executed, planned, analysis) {
+  const container = document.getElementById('post-analysis-result');
+  const execDate  = new Date(executed.start_date_local).toLocaleDateString('pt-PT',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+  const execMins  = Math.round((executed.moving_time||executed.elapsed_time||0)/60);
+  const execNP    = Math.round(executed.icu_weighted_avg_watts||0);
+  const execTSS   = Math.round(executed.icu_training_load||0);
+
+  const notaColor = analysis.nota_geral?.startsWith('A') ? 'var(--green)'
+    : analysis.nota_geral?.startsWith('B') ? 'var(--orange)'
+    : analysis.nota_geral?.startsWith('C') ? 'var(--gold)' : 'var(--red)';
+
+  const positivos = (analysis.pontos_positivos||[]).map(p => `<li style="margin-bottom:3px">✅ ${p}</li>`).join('');
+  const melhoria  = (analysis.pontos_melhoria||[]).map(p => `<li style="margin-bottom:3px">💡 ${p}</li>`).join('');
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:flex-start;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+      <div style="background:var(--paper3);border:0.5px solid var(--border);border-radius:10px;padding:12px 16px;text-align:center;min-width:80px">
+        <div style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:4px">NOTA</div>
+        <div style="font-size:32px;font-weight:700;color:${notaColor};letter-spacing:-1px">${analysis.nota_geral||'—'}</div>
+      </div>
+      <div style="flex:1;min-width:200px">
+        <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:4px">${execDate} · ${executed.name||'Treino'}</div>
+        <div style="font-size:13px;color:var(--muted);line-height:1.7">${analysis.resumo||''}</div>
+        <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap">
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execMins}min</span>
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execNP}W NP</span>
+          <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${execTSS} TSS</span>
+        </div>
+      </div>
+    </div>
+    ${positivos ? `<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--green);font-weight:600;text-transform:uppercase;letter-spacing:0.8px;font-family:'JetBrains Mono',monospace;margin-bottom:6px">Pontos positivos</div><ul style="list-style:none;font-size:12px;color:var(--muted);line-height:1.65">${positivos}</ul></div>` : ''}
+    ${melhoria ? `<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--orange);font-weight:600;text-transform:uppercase;letter-spacing:0.8px;font-family:'JetBrains Mono',monospace;margin-bottom:6px">A melhorar</div><ul style="list-style:none;font-size:12px;color:var(--muted);line-height:1.65">${melhoria}</ul></div>` : ''}
+    ${analysis.impacto_carga ? `<div style="background:var(--paper3);border-left:2px solid var(--orange);padding:9px 11px;border-radius:0 6px 6px 0;font-size:12px;color:var(--muted);margin-bottom:8px">${analysis.impacto_carga}</div>` : ''}
+    ${analysis.recomendacao_proxima ? `<div style="background:var(--blue-dim,rgba(37,99,235,0.06));border-left:2px solid var(--blue);padding:9px 11px;border-radius:0 6px 6px 0;font-size:12px;color:var(--muted)"><strong style="color:var(--blue)">Próximo treino:</strong> ${analysis.recomendacao_proxima}</div>` : ''}
+    ${analysis.comparacao ? `<div style="margin-top:8px;font-size:11px;color:var(--muted);font-style:italic">Comparação: ${analysis.comparacao}</div>` : ''}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── NOTIFICAÇÕES PUSH PWA ───────────────────────────────────
+// ═══════════════════════════════════════════════════════════
+async function requestPushPermission() {
+  if (!('Notification' in window)) return false;
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') return false;
+  const perm = await Notification.requestPermission();
+  return perm === 'granted';
+}
+
+async function schedulePushNotification(plano) {
+  if (!plano || !plano.length) return;
+  const granted = await requestPushPermission();
+  if (!granted) return;
+
+  // Cancelar alarmes anteriores
+  if (window._pushAlarms) window._pushAlarms.forEach(t => clearTimeout(t));
+  window._pushAlarms = [];
+
+  plano.forEach(day => {
+    if (day.descanso) return;
+
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + (day.dia - 1));
+    targetDate.setHours(9, 0, 0, 0);
+
+    const now  = Date.now();
+    const diff = targetDate.getTime() - now;
+    if (diff <= 0) return; // Já passou
+
+    const t = setTimeout(() => {
+      if (Notification.permission !== 'granted') return;
+      const notif = new Notification('🚴 Treino de hoje', {
+        body:    `${day.tipo} — ${day.duration}min @ ${day.intensity}% FTP (~${day.tss} TSS)`,
+        icon:    '/favicon.ico',
+        badge:   '/favicon.ico',
+        tag:     `treino-dia-${day.dia}`,
+        requireInteraction: false
+      });
+      notif.onclick = () => { window.focus(); notif.close(); };
+    }, diff);
+
+    window._pushAlarms.push(t);
+  });
+
+  console.log(`📅 ${plano.filter(d=>!d.descanso).length} notificações agendadas para as 9h`);
+}
+
+// Pedir permissão push ao carregar (silenciosamente)
+window.addEventListener('load', () => {
+  if ('Notification' in window && Notification.permission === 'default') {
+    // Não pedir logo — só quando o utilizador gerar o plano
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB TREINOS (V2) — laboratório experimental, isolado das Recomendações ──
+// Usa /api/generate-recommendations-v2, que importa de workout-engine-v2.js.
+// Estado próprio (appState.recommendationsV2) para nunca interferir com o
+// dashboard principal (appState.recommendations).
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Mesma fórmula simples usada como fallback no backend (processAnalise) —
+// decide localmente qual o tipo recomendado, sem precisar de chamar a IA.
+function calcularTipoRecomendadoV2() {
+  const a   = appState.athleteData || {};
+  const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
+  if (tsb < -10) return 'Recovery';
+  if (tsb > 15)  return 'Threshold';
+  if (tsb > 5)   return 'Sweet Spot';
+  return 'Endurance';
+}
+
+const TIPOS_V2 = ['Recovery', 'Endurance', 'Tempo', 'Sweet Spot', 'Threshold', 'Over-Under', 'VO2 Max', 'Anaerobic', 'Sprint'];
+
+async function analyzeAndRecommendV2() {
+  const ftp = getActiveFtp();
+  if (!ftp) {
+    showAlert('⚠️ Introduz o teu FTP antes de analisar.');
+    return;
+  }
+  const btn      = document.getElementById('btn-analyze');
+  const duration = parseInt(document.getElementById('duration-select').value);
+  btn.disabled   = true;
+
+  const progressBar   = document.getElementById('ai-progress-bar-v2');
+  const progressLabel = document.getElementById('ai-progress-label-v2');
+  const progressStep  = document.getElementById('ai-progress-step-v2');
+  const progressFill  = document.getElementById('ai-progress-fill-v2');
+  const grid           = document.getElementById('recommendations-grid-v2');
+
+  function setProgress(step, total, label) {
+    if (!progressBar) return;
+    progressBar.style.display = '';
+    progressLabel.textContent = label;
+    progressStep.textContent  = `${step} / ${total}`;
+    progressFill.style.width  = `${Math.round((step / total) * 100)}%`;
+  }
+  function clearProgress() {
+    if (!progressBar) return;
+    progressBar.style.display = 'none';
+    progressFill.style.width  = '0%';
+  }
+
+  if (grid && grid.children.length > 0) {
+    grid.style.opacity = '0.25';
+    grid.style.pointerEvents = 'none';
+  }
+
+  try {
+    const tipoRecomendado = calcularTipoRecomendadoV2();
+    const outrosTipos     = TIPOS_V2.filter(t => t !== tipoRecomendado);
+
+    // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
+    setProgress(1, 2, 'A calcular rascunhos locais...');
+    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' };
+    console.log('[DIAGNÓSTICO] Enviando para drafts:', JSON.stringify(bodyDrafts));
+    const controllerDrafts = new AbortController();
+    const timeoutDrafts = setTimeout(() => controllerDrafts.abort(), 15000); // 15s — modo drafts é local, não devia demorar
+    let resDrafts;
+    try {
+      resDrafts = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyDrafts),
+        signal: controllerDrafts.signal
+      });
+    } catch (fetchErr) {
+      if (fetchErr.name === 'AbortError') throw new Error('Tempo esgotado a calcular rascunhos (15s). Verifica a ligação ou tenta novamente.');
+      throw new Error('Falha de rede ao calcular rascunhos: ' + fetchErr.message);
+    } finally {
+      clearTimeout(timeoutDrafts);
+    }
+    let dataDrafts;
+    try {
+      dataDrafts = await resDrafts.json();
+    } catch (parseErr) {
+      throw new Error(`Resposta inválida do servidor (status ${resDrafts.status}). Tenta novamente.`);
+    }
+    if (!resDrafts.ok) throw new Error(dataDrafts.error || `Erro ao gerar rascunhos (status ${resDrafts.status})`);
+
+    // Mostrar rascunhos já enquanto a IA gera o recomendado (feedback imediato)
+    appState.recommendationsV2 = dataDrafts.drafts.map((d, i) => ({ ...d, isDraft: true, id: i + 1 }));
+    updateRecommendationsUIV2();
+
+    // 2. Treino recomendado via IA — única chamada de IA neste fluxo
+    setProgress(2, 2, `A gerar o treino recomendado (${tipoRecomendado})...`);
+    const controllerRec = new AbortController();
+    const timeoutRec = setTimeout(() => controllerRec.abort(), 60000); // 60s — chamada real à IA, pode demorar mais
+    let resRec;
+    try {
+      resRec = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          athleteData:    { ...(appState.athleteData||{}), ftp },
+          recentWorkouts: (appState.workouts||[]).slice(0,14),
+          duration,
+          model:         selectedModel,
+          provider:      selectedProvider,
+          wellnessData:  appState.wellnessData || null,
+          tipoUnico:     tipoRecomendado
+        }),
+        signal: controllerRec.signal
+      });
+    } catch (fetchErr) {
+      if (fetchErr.name === 'AbortError') throw new Error('Tempo esgotado a gerar o treino recomendado (60s). Os rascunhos já estão visíveis — podes tentar novamente.');
+      throw new Error('Falha de rede ao gerar treino recomendado: ' + fetchErr.message);
+    } finally {
+      clearTimeout(timeoutRec);
+    }
+    let dataRec;
+    try {
+      dataRec = await resRec.json();
+    } catch (parseErr) {
+      throw new Error(`Resposta inválida do servidor (status ${resRec.status}). Os rascunhos já estão visíveis.`);
+    }
+    if (!resRec.ok) throw new Error(dataRec.error || `Erro ao gerar treino recomendado (status ${resRec.status})`);
+
+    const recomendado = { ...dataRec.recommendation, isRecomendado: true };
+    appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
+      .map((r, i) => ({ ...r, id: i + 1 }));
+
+    // Preencher painel de análise com contexto do treino recomendado
+    appState.analise = {
+      recomendado:            recomendado.title,
+      analise_geral:          recomendado.contexto_hoje || '',
+      justificacao_detalhada: recomendado.justificacao  || recomendado.contexto_hoje || ''
+    };
+    appState.lastAnalysis = new Date().toISOString();
+
+    saveState();
+    await incrementApiCounter(selectedModel);
+    updateAnaliseUI();
+    registarTreinoParaFeedback(recomendado);
+    updateRecommendationsUIV2();
+    updateLastSyncUI();
+    showAlert(`✅ Treino recomendado (${tipoRecomendado}) gerado! Os restantes 8 ficam como rascunho — clica "Criar" para os gerar via IA.`, 'success');
+  } catch(err) {
+    console.error('analyzeAndRecommendV2:', err);
+    showAlert('Erro (v2): ' + err.message);
+  } finally {
+    clearProgress();
+    if (grid) { grid.style.opacity = '1'; grid.style.pointerEvents = ''; }
+    btn.disabled = false;
+  }
+}
+
+// Botão "Criar" de um rascunho — chama a IA só para aquele tipo específico
+async function criarTreinoV2(tipo, btnEl) {
+  const ftp = getActiveFtp();
+  if (!ftp) { showAlert('⚠️ Introduz o teu FTP antes de criar.'); return; }
+  const duration = parseInt(document.getElementById('duration-select').value);
+
+  const originalText = btnEl.textContent;
+  btnEl.disabled   = true;
+  btnEl.textContent = '⏳ A criar...';
+
+  try {
+    const res = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        athleteData:    { ...(appState.athleteData||{}), ftp },
+        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        duration,
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  appState.wellnessData || null,
+        tipoUnico:     tipo
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao criar treino');
+
+    const idx = (appState.recommendationsV2 || []).findIndex(r => r.title === tipo);
+    if (idx >= 0) {
+      const idOriginal = appState.recommendationsV2[idx].id;
+      appState.recommendationsV2[idx] = {
+        ...data.recommendation,
+        id: idOriginal,
+        contexto_hoje: data.recommendation.contexto_hoje || '',
+        motivacao:     data.recommendation.motivacao     || ''
+      };
+    }
+
+    registarTreinoParaFeedback(data.recommendation); // ideia #3 — disponibiliza para avaliação
+
+    updateRecommendationsUIV2();
+    showAlert(`✅ ${tipo} criado!`, 'success');
+  } catch(err) {
+    console.error('criarTreinoV2:', err);
+    showAlert('Erro ao criar: ' + err.message);
+    btnEl.disabled   = false;
+    btnEl.textContent = originalText;
+  }
+}
+
+function updateRecommendationsUIV2() {
+  const grid = document.getElementById('recommendations-grid-v2');
+  const dest = document.getElementById('rec-destacado');
+  const recs = appState.recommendationsV2 || [];
+
+  if (!recs.length) {
+    if (dest) dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Gerar Treinos" para ver o treino recomendado</div></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Gerar Treinos"</p></div>`;
+    return;
+  }
+
+  const icons = {
+    recovery:'🔄', endurance:'📊', tempo:'🎵',
+    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
+    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
+  };
+
+  // Preencher painel de destaque com o treino recomendado
+  const recItem = recs.find(r => r.isRecomendado) || recs[0];
+  if (dest && recItem) dest.innerHTML = buildRecCard(recItem, icons);
+
+  grid.innerHTML = recs.map(rec => buildWkCardV2(rec, icons)).join('');
+}
+
+function buildWkCardV2(rec, icons) {
+  const fallbackNote   = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const recomendadoTag = rec.isRecomendado ? `<span class="fallback-badge" style="background:rgba(74,222,128,0.15);color:#4ade80;border-color:rgba(74,222,128,0.4)">⭐ Recomendado</span>` : '';
+  const miniViz = buildIntervalBars(rec, 26);
+
+  if (rec.isDraft) {
+    // Card "rascunho" — valores estimados localmente, sem IA ainda.
+    return `
+      <div class="wk-card draft" id="wk-card-v2-${rec.id}">
+        <div class="wk-main">
+          <div>
+            <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} <span class="fallback-badge" style="background:rgba(148,163,184,0.12);color:#94a3b8;border-color:rgba(148,163,184,0.3)">📝 Rascunho</span></div>
+            <div class="wk-pct" style="color:#94a3b8">${rec.intensity}% FTP · ${rec.power}W (estimado)</div>
+          </div>
+          <div class="wk-right">
+            <div class="wk-meta-row">
+              <div class="wk-tss">${rec.tss} TSS</div>
+              <div class="wk-dur">${rec.duration}min</div>
+            </div>
+            <div class="wk-btns">
+              <button class="wk-btn-zwo" style="background:#94a3b8" onclick="criarTreinoV2('${rec.title}', this)">✨ Criar</button>
+              <button class="wk-btn-mw draft-mw" id="btn-upload-v2-${rec.id}" onclick="uploadToMyWhooshV2(${rec.id})">📤 MW</button>
+            </div>
+          </div>
+        </div>
+        <div style="padding:0 12px 8px 12px">${miniViz}</div>
+      </div>`;
+  }
+
+  return `
+    <div class="wk-card" id="wk-card-v2-${rec.id}">
+      <div class="wk-main">
+        <div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${recomendadoTag}${fallbackNote}</div>
+          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
+        </div>
+        <div class="wk-right">
+          <div class="wk-meta-row">
+            <div class="wk-tss">${rec.tss} TSS</div>
+            <div class="wk-dur">${rec.duration}min</div>
+          </div>
+          <div class="wk-btns">
+            <button class="wk-btn-zwo" onclick="downloadZWOV2(${rec.id})">📥 .zwo</button>
+            <button class="wk-btn-mw" id="btn-upload-v2-${rec.id}" onclick="uploadToMyWhooshV2(${rec.id})">📤 MW</button>
+            <button class="wk-btn-detail" id="wk-detail-btn-v2-${rec.id}" onclick="toggleWkDetailV2(${rec.id})">▼ Detalhes</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:0 12px 8px 12px">${miniViz}</div>
+      ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo. Clica "Criar" para tentar novamente.</div>` : ''}
+      ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
+      ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
+      <div class="wk-detail" id="wk-detail-v2-${rec.id}">
+        <div class="wk-struct">${rec.description}</div>
+        ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
+        ${rec.explicacao_blocos ? `
+          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
+          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
+        <div class="wk-detail-btns">
+          <button class="wk-detail-btn-zwo" onclick="downloadZWOV2(${rec.id})">📥 Exportar .zwo</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toggleWkDetailV2(id) {
+  const detail = document.getElementById(`wk-detail-v2-${id}`);
+  const btn    = document.getElementById(`wk-detail-btn-v2-${id}`);
+  if (!detail || !btn) return;
+  const isOpen = detail.classList.contains('open');
+  detail.classList.toggle('open', !isOpen);
+  btn.classList.toggle('open', !isOpen);
+  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
+}
+
+function downloadZWOV2(workoutId) {
+  const workout = (appState.recommendationsV2||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino (v2) não encontrado'); return; }
+  if (!workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera novamente.'); return; }
+
+  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `${todayPrefix()}_v2_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  document.body.appendChild(a);
+  a.click();
+  URL.revokeObjectURL(url);
+  a.remove();
+  showAlert('✅ Ficheiro .zwo (v2) descarregado!', 'success');
+}
+
+async function uploadToMyWhooshV2(workoutId) {
+  const workout = (appState.recommendationsV2||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
+  if (!workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera o treino primeiro.'); return; }
+
+  const btn = document.getElementById(`btn-upload-v2-${workoutId}`);
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, workout, ftp: getActiveFtp()||200 })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    if (btn) { btn.textContent = '✅'; btn.classList.remove('draft-mw'); }
+    showAlert(`✅ "${workout.title}" enviado para o MyWhoosh!`, 'success');
+  } catch(err) {
+    if (btn) { btn.disabled = false; btn.textContent = '📤 MW'; }
+    showAlert('❌ Erro ao enviar para MyWhoosh: ' + err.message, 'error');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── PROMPT IA EXTERNA — copia para clipboard um prompt completo com os
+//    últimos 15 dias de treinos, dados de forma e wellness para colar
+//    em qualquer IA externa (ChatGPT, Gemini, Claude, etc.)
+// ═══════════════════════════════════════════════════════════════════════════
+function copiarPromptIA() {
+  const btn = document.getElementById('btn-prompt-ia');
+  const a   = appState.athleteData || {};
+  const ftp = getActiveFtp() || a.ftp || '—';
+
+  // Últimos 15 dias de treinos
+  const cutoff   = new Date();
+  cutoff.setDate(cutoff.getDate() - 15);
+  const treinos15 = (appState.workouts || [])
+    .filter(w => new Date(w.start_date_local) >= cutoff)
+    .sort((a, b) => new Date(a.start_date_local) - new Date(b.start_date_local));
+
+  // Formatar cada treino
+  const linhasTreino = treinos15.length === 0
+    ? '  (sem treinos registados nos últimos 15 dias)'
+    : treinos15.map(w => {
+        const data  = w.start_date_local ? w.start_date_local.slice(0, 10) : '—';
+        const tipo  = w.type || w.sport_type || '—';
+        const dur   = w.moving_time
+          ? `${Math.round(w.moving_time / 60)}min`
+          : '—';
+        const np    = w.icu_weighted_avg_watts > 0
+          ? `${Math.round(w.icu_weighted_avg_watts)}W NP`
+          : '';
+        const tss   = w.icu_training_load > 0
+          ? `${Math.round(w.icu_training_load)} TSS`
+          : '';
+        const if_   = w.icu_intensity > 0
+          ? `IF ${(w.icu_intensity).toFixed(2)}`
+          : '';
+        const fc    = w.average_heartrate
+          ? `FC média ${Math.round(w.average_heartrate)}bpm`
+          : '';
+        const fcMax = w.max_heartrate
+          ? `/ máx ${Math.round(w.max_heartrate)}bpm`
+          : '';
+        const rpe   = w.perceived_exertion
+          ? `RPE ${w.perceived_exertion}/10`
+          : '';
+        const nome  = w.name ? ` — "${w.name}"` : '';
+
+        const detalhes = [np, tss, if_, fc + (fc ? fcMax : ''), rpe]
+          .filter(Boolean).join(', ');
+
+        return `  • ${data} | ${tipo}${nome} | ${dur}${detalhes ? ' | ' + detalhes : ''}`;
+      }).join('\n');
+
+  // Dados de forma
+  const ctl = a.ctl != null ? Math.round(a.ctl) : '—';
+  const atl = a.atl != null ? Math.round(a.atl) : '—';
+  const tsb = a.tsb != null ? Math.round(a.tsb) : '—';
+
+  // Wellness Zepp
+  const w = appState.wellnessData;
+  let wellnessStr = '';
+  if (w) {
+    const linhas = [];
+    if (w.sleepSecs)       linhas.push(`  • Sono: ${Math.floor(w.sleepSecs/3600)}h${Math.round((w.sleepSecs%3600)/60)}min`);
+    if (w.sleepScore)      linhas.push(`  • Score de sono: ${w.sleepScore}/100`);
+    if (w.hrv)             linhas.push(`  • HRV: ${w.hrv}`);
+    if (w.restingHR)       linhas.push(`  • FC repouso: ${w.restingHR} bpm`);
+    if (w.fatigue != null) linhas.push(`  • Fadiga: ${w.fatigue}%`);
+    if (linhas.length > 0) wellnessStr = `\n## WELLNESS (última leitura Zepp)\n${linhas.join('\n')}`;
+  }
+
+  // Data de hoje
+  const hoje = new Date().toLocaleDateString('pt-PT', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+  const prompt = `Responde em português europeu.
+
+És um treinador especialista em ciclismo XCO MTB (Cross-Country Olímpico). Analisa os dados de treino abaixo e dá-me uma análise detalhada do meu estado actual de forma, fadiga e recuperação, com recomendações concretas para os próximos dias.
+
+## DADOS DO ATLETA
+  • Data de hoje: ${hoje}
+  • FTP actual: ${ftp}W
+  • CTL (fitness, 42 dias): ${ctl}
+  • ATL (fadiga, 7 dias): ${atl}
+  • TSB (forma = CTL − ATL): ${tsb}${tsb !== '—' ? (tsb > 10 ? ' ✅ Forma positiva' : tsb < -10 ? ' ⚠️ Fadiga acumulada' : ' ➡️ Neutro') : ''}
+${wellnessStr}
+
+## TREINOS DOS ÚLTIMOS 15 DIAS
+${linhasTreino}
+
+## O QUE PRECISO QUE ANALISES
+1. Estado actual de fadiga e recuperação (com base no TSB e padrão de treinos)
+2. Qualidade e distribuição dos treinos (zonas, intensidade, volume)
+3. Pontos fortes e lacunas no treino recente
+4. Recomendações concretas para os próximos 7 dias (dias de treino, tipo de treino, dias de descanso)
+5. Algum risco que vejas (overtraining, falta de volume, etc.)
+
+Sê directo e específico. Usa os dados concretos na tua análise.`;
+
+  // Copiar para clipboard
+  navigator.clipboard.writeText(prompt)
+    .then(() => {
+      if (btn) {
+        const original = btn.innerHTML;
+        btn.innerHTML  = '✅ Copiado para clipboard!';
+        btn.style.borderColor = 'var(--orange)';
+        btn.style.color = 'var(--orange)';
+        setTimeout(() => {
+          btn.innerHTML  = original;
+          btn.style.borderColor = '';
+          btn.style.color = '';
+        }, 2500);
+      }
+    })
+    .catch(() => {
+      // Fallback para browsers mais antigos
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      ta.style.position = 'fixed';
+      ta.style.opacity  = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      if (btn) {
+        const original = btn.innerHTML;
+        btn.innerHTML  = '✅ Copiado!';
+        setTimeout(() => { btn.innerHTML = original; }, 2500);
+      }
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB IDEIAS — backlog de melhorias futuras, numeradas e com estado ──────
+// ═══════════════════════════════════════════════════════════════════════════
+const IDEIAS = [
+  {
+    num: 1,
+    titulo: 'Consolidar motor v2 no principal',
+    desc: 'Quando os 9 tipos da tab Treinos (v2) estiverem validados como cativantes, migrar workout-engine-v2.js para substituir o workout-engine.js principal e eliminar a duplicação (2 motores, 2 endpoints).',
+    estado: 'pendente'
+  },
+  {
+    num: 2,
+    titulo: '1 treino sugerido + 8 rascunhos locais',
+    desc: 'Ao analisar, gerar via IA apenas o treino recomendado pelo TSB/CTL/ATL. Os outros 8 tipos ficam como "rascunho" com valores estimados localmente (fórmulas fixas, sem IA). Cada rascunho tem um botão "Criar" que só aí chama a IA para gerar a estrutura rica. Reduz chamadas de API.',
+    estado: 'feito',
+    versao: 'v91',
+  },
+  {
+    num: 3,
+    titulo: 'Tab Feedback de treinos',
+    desc: 'Nova tab com dropdown para escolher entre treinos REALIZADOS (Intervals.icu) e treinos GERADOS pela app, ambos com perguntas de escolha múltipla próprias. Alerta visual para pendentes por responder.',
+    estado: 'feito',
+    versao: 'v87',
+    notas: [
+      'PERGUNTAS CONFIRMADAS — REALIZADOS: sensação geral (fácil/equilibrado/difícil), cumpriu a estrutura (sim/parcial/não), como ficaste depois (recuperado/cansado/esgotado), duração adequada (curto/bem/longo), momento mais difícil (texto livre opcional)',
+      'PERGUNTAS CONFIRMADAS — GERADOS: estrutura interessante/variada (sim/neutro/monótono), intensidade adequada (sim/fácil/intenso), usarias este treino (sim/talvez/não), combinação de zonas coerente (sim/estranha/não percebi), explicação do treinador fez sentido (sim/confusa/não li)',
+      'ACESSO: dropdown na tab Feedback para escolher treino + a tab mostra automaticamente os pendentes ao abrir, sem precisar de escolher primeiro.',
+      'ARMAZENAMENTO: Redis (mesma base dos rascunhos/RC), persistente entre dispositivos.',
+      'LEMBRAR MAIS TARDE: decidir como o feedback acumulado deve influenciar o prompt das próximas gerações (ex: resumo automático "últimos 3 anaeróbicos avaliados como demasiado intensos")'
+    ]
+  },
+  {
+    num: 4,
+    titulo: 'Guardar correcções de RC manualmente (Redis)',
+    desc: 'Visto que o Intervals.icu não aceita override de average_heartrate/max_heartrate via API, guardar a correcção do Fred no nosso próprio Redis (por activityId) e usar esse valor corrigido nos prompts da IA, sem tentar alterar o Intervals.icu.',
+    estado: 'pendente',
+    notas: [
+      'LIMITES CONFIRMADOS (pesquisa Jun/2026): plano gratuito Upstash = 256MB armazenamento + 500.000 comandos/mês. Não há limite de "dias" — depende só do espaço usado. Uma correcção simples {activityId, field, value} ocupa bytes, por isso o 256MB chega para milhares de registos sem problema.',
+      'RISCO DE COERÊNCIA (identificado pelo Fred): nunca dizer ao prompt um período fixo (ex: "últimos 30 dias") que não corresponda à garantia real dos dados guardados — gera falsas conclusões da IA. Solução: o prompt deve sempre indicar a janela REAL existente (ex: "9 correcções guardadas, a mais antiga de 12/06/2026"), nunca um número assumido.',
+      'DECISÃO: guardar por JANELA DE DIAS (não por nº fixo de treinos) — expiração automática via EXPIRE do Redis, mais coerente com TSB(7d)/CTL(42d) já usados na app. Janela escolhida: 30 DIAS.',
+    ]
+  },
+  {
+    num: 5,
+    titulo: 'Destacar visualmente treinos com RC corrigido',
+    desc: 'Na tabela "Últimos Treinos", a linha completa de um treino que tenha uma correcção de RC Médio/Máximo guardada (ver ideia #4) deve ficar com uma cor de fundo diferente, para ser imediatamente visível quais os dados que estão a ser usados nos prompts da IA são valores corrigidos manualmente em vez dos originais do Intervals.icu.',
+    estado: 'pendente'
+  },
+  {
+    num: 6,
+    titulo: 'Tab Receitas',
+    desc: 'Nova tab para o Fred inserir e consultar receitas (lista própria, fora do fluxo de treinos). Estrutura base: título, ingredientes, modo de preparação, e talvez categoria (pequeno-almoço, pré-treino, pós-treino, refeição normal).',
+    estado: 'pendente',
+    notas: [
+      'IDEIAS RELACIONADAS (a decidir quais incluir):',
+      '— Ligar receitas a contexto de treino: marcar uma receita como "pré-treino" ou "pós-treino" e sugerir automaticamente com base no TSS/duração do treino do dia (ex: treino intenso hoje → sugerir receita de recuperação com mais hidratos)',
+      '— Campo de macros por receita (hidratos/proteína/gordura, mesmo que estimados à mão) para cruzar com as necessidades calóricas de um dia de treino pesado',
+      '— Pesquisa/filtro por ingrediente ou categoria, já que a lista cresce com o tempo',
+      '— Marcar receitas favoritas para acesso rápido',
+      '— Campo de "tempo de preparação" para filtrar por receitas rápidas em dias de pouco tempo',
+      '— Possibilidade de duplicar/ajustar porções (similar ao componente recipe_display já usado noutros contextos)',
+    ]
+  },
+  {
+    num: 7,
+    titulo: 'Resumo Semanal automático',
+    desc: 'Todas as segundas-feiras, a app mostra um resumo da semana anterior: TSS total, treinos feitos, sensação média (do feedback), e uma frase gerada pela IA a comentar a semana.',
+    estado: 'pendente'
+  },
+  {
+    num: 8,
+    titulo: 'Alerta de destreino',
+    desc: 'Se passarem mais de 5 dias sem actividade registada no Intervals.icu, a app mostra um aviso subtil e sugere um treino de retoma leve.',
+    estado: 'pendente'
+  },
+  {
+    num: 9,
+    titulo: 'Modo Competição',
+    desc: 'Quando tens uma prova marcada, activas este modo com a data e a app ajusta automaticamente as sugestões de treino para um pico de forma nessa data, com redução de carga progressiva.',
+    estado: 'pendente'
+  },
+  {
+    num: 10,
+    titulo: 'Sugestão de hidratação/nutrição',
+    desc: 'Com base no TSS e duração do treino do dia, mostrar uma estimativa simples de necessidades de hidratação e hidratos de carbono. Ex: "~500ml/hora · ~60g HC".',
+    estado: 'pendente'
+  },
+  {
+    num: 11,
+    titulo: 'Registo de peso corporal',
+    desc: 'Inserir o peso manualmente (ou via Zepp se disponível) e acompanhar a evolução num gráfico simples. Cruzar com o TSS para ver padrões — semanas de carga alta tendem a reter água, semanas de recuperação o peso normaliza.',
+    estado: 'pendente'
+  },
+  {
+    num: 12,
+    titulo: 'Análise de cadência',
+    desc: 'Se o Intervals.icu tiver dados de cadência, mostrar a cadência média por zona de potência — útil para XCO onde a eficiência pedalar é crítica.',
+    estado: 'pendente'
+  },
+  {
+    num: 13,
+    titulo: 'Detecção automática de plateau',
+    desc: 'Se o FTP não evolui há X semanas e o CTL está estagnado, a IA detecta e sugere uma mudança de estímulo — ex: semana de choque, novo tipo de treino, redução de volume.',
+    estado: 'pendente'
+  },
+  {
+    num: 14,
+    titulo: 'Integração com previsão meteorológica',
+    desc: 'Com base na localização, mostrar a previsão do tempo para os próximos dias e sugerir se o treino é melhor fazer indoor (MyWhoosh) ou outdoor.',
+    estado: 'pendente'
+  },
+  {
+    num: 15,
+    titulo: 'Resumo mensal em linguagem natural',
+    desc: 'No fim de cada mês, a IA gera um parágrafo a resumir o mês: pontos fortes, pontos a melhorar, tendências observadas no feedback dado. Guardado para consulta futura.',
+    estado: 'pendente'
+  },
+  {
+    num: 16,
+    titulo: 'Perfil de atleta dinâmico',
+    desc: 'Uma página de perfil que agrega os dados chave: FTP actual, FTP máximo histórico, CTL máximo, tipo de treino preferido (baseado no feedback), pontos fortes e fracos detectados pela IA.',
+    estado: 'pendente'
+  },
+  {
+    num: 17,
+    titulo: 'Simulador de corrida',
+    desc: 'Com base no FTP e CTL actuais, estimar o tempo esperado num percurso XCO típico (ex: 1h30 com X metros de desnível), e comparar com simulações anteriores para ver a evolução.',
+    estado: 'pendente'
+  },
+  {
+    num: 18,
+    titulo: 'Relatório pré-prova',
+    desc: '3 dias antes de uma competição marcada (ver ideia #9 — Modo Competição), a IA gera um relatório personalizado: estado de forma actual, sugestões de activação, nutrição nos dias anteriores, e o que evitar.',
+    estado: 'pendente'
+  },
+  {
+    num: 19,
+    titulo: 'Feedback influencia geração de treinos',
+    desc: 'Os feedbacks acumulados (ideia #3) passam ao prompt da IA como contexto para a geração de treinos. A IA usa o feedback com inteligência: "treino difícil" num dia de alta intensidade planeada é normal e não ajusta nada; "treino difícil" repetido 3 vezes seguidas em intensidade moderada é sinal real e reduz carga; "esgotado depois" com TSB positivo pode ser factor externo (sono, stress) — a IA nota mas não reduz treino. O feedback complementa os dados fisiológicos do Intervals.icu mas nunca os substitui — tem peso menor na decisão.',
+    estado: 'pendente',
+    notas: [
+      'Atenção: "Mas depois existe a probabilidade de ao dizer que o treino foi difícil.. vai a seguir fazer um treino soft?" — a IA não deve reagir a feedbacks isolados, só a padrões repetidos.',
+      'O feedback nunca substitui CTL/ATL/TSB — é contexto complementar com peso menor.',
+    ]
+  },
+  {
+    num: 20,
+    titulo: 'Treino por objectivo de corrida',
+    desc: 'Inserir as características de uma prova futura (distância, desnível, tipo de terreno) e a IA gera um bloco de treinos específico para preparar esse evento.',
+    estado: 'pendente'
+  },
+  {
+    num: 21,
+    titulo: 'Registo de equipamento (ProBikeGarage)',
+    desc: 'Integração com a API do ProBikeGarage para mostrar bicicletas e componentes instalados, quilometragem acumulada por componente, e alertas quando um componente se aproxima do limite de substituição.',
+    estado: 'pendente',
+    notas: [
+      'API usa bearer token — o Fred captura o token nas ferramentas de developer do browser enquanto usa o ProBikeGarage.',
+      'Repositório de referência para perceber a API: https://github.com/mfa/probikegarage-to-sqlite',
+    ]
+  },
+];
+
+const IDEIA_CORES = {
+  pendente: { bg: 'rgba(251,191,36,0.08)', border: 'rgba(251,191,36,0.4)', badge: '#fbbf24', label: '🟡 Por fazer' },
+  progresso: { bg: 'rgba(59,130,246,0.08)', border: 'rgba(59,130,246,0.4)', badge: '#3b82f6', label: '🔵 Em progresso' },
+  feito: { bg: 'rgba(74,222,128,0.08)', border: 'rgba(74,222,128,0.4)', badge: '#4ade80', label: '🟢 Feito' },
+};
+
+function renderIdeias() {
+  const grid = document.getElementById('ideias-grid');
+  if (!grid) return;
+
+  const ORDEM_ESTADO = { progresso: 0, pendente: 1, feito: 2 };
+  const ideiasOrdenadas = [...IDEIAS].sort((a, b) => {
+    const oa = ORDEM_ESTADO[a.estado] ?? 1;
+    const ob = ORDEM_ESTADO[b.estado] ?? 1;
+    if (oa !== ob) return oa - ob;
+    return a.num - b.num; // dentro do mesmo estado, ordem numérica
+  });
+
+  grid.innerHTML = ideiasOrdenadas.map(ideia => {
+    const cor = IDEIA_CORES[ideia.estado] || IDEIA_CORES.pendente;
+    const notasHtml = (ideia.notas || []).map(n => `<li style="margin-bottom:4px">${n}</li>`).join('');
+    return `
+      <div style="background:${cor.bg};border:1px solid ${cor.border};border-radius:10px;padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:${cor.badge};font-weight:700">#${ideia.num}</span>
+          <span style="font-size:12px;color:${cor.badge};font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${cor.label}${ideia.versao ? ` · ${ideia.versao}` : ''}</span>
+        </div>
+        <div style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:6px">${ideia.titulo}</div>
+        <div style="font-size:14px;color:var(--muted);line-height:1.5">${ideia.desc}</div>
+        ${notasHtml ? `<ul style="margin-top:8px;padding-left:16px;font-size:13px;color:var(--muted2);line-height:1.5">${notasHtml}</ul>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// Renderizar ao trocar para a tab (hook simples, sem alterar switchTab existente)
+const _origSwitchTabIdeias = switchTab;
+switchTab = function(tab) {
+  _origSwitchTabIdeias(tab);
+  if (tab === 'ideias') renderIdeias();
+  if (tab === 'feedback') carregarFeedback();
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ── TAB FEEDBACK — avaliar treinos realizados e gerados (ideia #3) ─────────
+// ═══════════════════════════════════════════════════════════════════════════
+
+const FB_PERGUNTAS_REALIZADO = [
+  { id: 'sensacao',   texto: 'Como foi a sensação geral?', opcoes: ['Fácil', 'Equilibrado', 'Difícil'] },
+  { id: 'estrutura',  texto: 'Conseguiste cumprir a estrutura como planeado?', opcoes: ['Sim', 'Parcialmente', 'Não, tive de cortar'] },
+  { id: 'recuperacao',texto: 'Como ficaste depois?', opcoes: ['Recuperado', 'Cansado normal', 'Esgotado'] },
+  { id: 'duracao',    texto: 'A duração pareceu-te adequada?', opcoes: ['Curto demais', 'Bem', 'Longo demais'] },
+  { id: 'momento_dificil', texto: 'Momento mais difícil (opcional)', tipo: 'texto' }
+];
+
+const FB_PERGUNTAS_GERADO = [
+  { id: 'estrutura_variada', texto: 'A estrutura pareceu-te interessante e variada?', opcoes: ['Sim, gostei', 'Neutro', 'Monótono'] },
+  { id: 'intensidade',       texto: 'A intensidade pareceu-te adequada?', opcoes: ['Sim', 'Demasiado fácil', 'Demasiado intenso'] },
+  { id: 'usarias',           texto: 'Usarias este treino?', opcoes: ['Sim', 'Talvez, com ajustes', 'Não'] },
+  { id: 'zonas_coerentes',   texto: 'A combinação de zonas fez sentido?', opcoes: ['Sim', 'Estranha', 'Não percebi'] },
+  { id: 'explicacao',        texto: 'A explicação do treinador fez sentido?', opcoes: ['Sim', 'Confusa', 'Não li'] }
+];
+
+const FB_ICONS = { recovery:'🔄', endurance:'📊', tempo:'🎵', sweetspot:'🎯', threshold:'💪', overunder:'🔀', vo2max:'⚡', anaerobic:'🚀', sprint:'💥' };
+
+let fbState = { pendentesGerados: [], feedbackGeradoDado: {}, feedbackRealizadoDado: {}, formAberto: null };
+
+async function carregarFeedback() {
+  const realizados14d = (appState.workouts || []).filter(w => {
+    const d = new Date(w.start_date_local);
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 14);
+    return d >= cutoff;
+  });
+  const activityIds = realizados14d.map(w => w.id).filter(Boolean).join(',');
+
+  try {
+    const res = await fetch(`${API_BASE}/feedback?activityIds=${encodeURIComponent(activityIds)}`);
+    const data = await res.json();
+    fbState.pendentesGerados      = data.pendentesGerados || [];
+    fbState.feedbackGeradoDado    = data.feedbackGeradoDado || {};
+    fbState.feedbackRealizadoDado = data.feedbackRealizadoDado || {};
+  } catch (err) {
+    console.error('[feedback] erro ao carregar:', err);
+    fbState.pendentesGerados = []; fbState.feedbackGeradoDado = {}; fbState.feedbackRealizadoDado = {};
+  }
+
+  const pendentesRealizados = realizados14d.filter(w => !fbState.feedbackRealizadoDado[w.id]);
+
+  // Contadores
+  document.getElementById('fb-count-realizados').textContent = pendentesRealizados.length;
+  document.getElementById('fb-count-gerados').textContent    = fbState.pendentesGerados.length;
+
+  // Badge na tab
+  const badge = document.getElementById('feedback-pendentes-badge');
+  const totalPendentes = pendentesRealizados.length + fbState.pendentesGerados.length;
+  if (badge) {
+    if (totalPendentes > 0) { badge.textContent = ` (${totalPendentes})`; badge.style.display = 'inline'; }
+    else { badge.style.display = 'none'; }
+  }
+
+  // Lista automática de pendentes
+  const list = document.getElementById('fb-pendentes-list');
+  if (totalPendentes === 0) {
+    list.innerHTML = `<div style="text-align:center;padding:24px 12px;color:var(--muted);font-size:13px">✅ Sem treinos pendentes de avaliação.</div>`;
+  } else {
+    const cardsRealizados = pendentesRealizados.map(w => {
+      const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+      const dur  = w.moving_time ? Math.round(w.moving_time/60) + 'min' : '—';
+      const tss  = w.icu_training_load > 0 ? Math.round(w.icu_training_load) + ' TSS' : '';
+      const nome = w.name || w.type || 'Treino';
+      return `<div class="fb-pending-card" onclick="abrirFormRealizado('${w.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:22px;width:38px;height:38px;background:rgba(59,130,246,0.12);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">🚴</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600">${nome}</div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">${data} · ${dur}${tss?' · '+tss:''}</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:rgba(59,130,246,0.12);color:#3b82f6;text-transform:uppercase">Realizado</div>
+      </div>`;
+    }).join('');
+
+    const cardsGerados = fbState.pendentesGerados.map(item => {
+      const w = item.workout;
+      const icon = FB_ICONS[w.type] || '🤖';
+      return `<div class="fb-pending-card" onclick="abrirFormGerado('${item.id}')" style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:22px;width:38px;height:38px;background:rgba(232,93,4,0.12);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600">${w.title}</div>
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:2px">Gerado · ${w.duration}min · ${w.tss} TSS</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:rgba(232,93,4,0.12);color:var(--orange);text-transform:uppercase">Gerado</div>
+      </div>`;
+    }).join('');
+
+    list.innerHTML = cardsRealizados + cardsGerados;
+  }
+
+  // Dropdown
+  const dropdown = document.getElementById('fb-dropdown');
+  let opts = '<option value="">📋 Selecionar treino...</option>';
+  if (realizados14d.length > 0) {
+    opts += '<optgroup label="Realizados">';
+    realizados14d.forEach(w => {
+      const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+      const jaAvaliado = fbState.feedbackRealizadoDado[w.id] ? ' ✅' : '';
+      opts += `<option value="realizado:${w.id}">${data} · ${w.name || w.type}${jaAvaliado}</option>`;
+    });
+    opts += '</optgroup>';
+  }
+  const geradosTodos = [...fbState.pendentesGerados, ...Object.keys(fbState.feedbackGeradoDado).map(id => ({ id, workout: null, feedback: fbState.feedbackGeradoDado[id] }))];
+  if (geradosTodos.length > 0) {
+    opts += '<optgroup label="Gerados">';
+    fbState.pendentesGerados.forEach(item => {
+      opts += `<option value="gerado:${item.id}">${item.workout.title}</option>`;
+    });
+    opts += '</optgroup>';
+  }
+  dropdown.innerHTML = opts;
+
+  document.getElementById('fb-form-container').innerHTML = '';
+  fbState.formAberto = null;
+
+  renderAvaliados(realizados14d);
+}
+
+function renderAvaliados(realizados14d) {
+  const section = document.getElementById('fb-avaliados-section');
+  const list    = document.getElementById('fb-avaliados-list');
+  if (!section || !list) return;
+
+  // Construir lista de avaliados: realizados + gerados, ordenados do mais recente
+  const itens = [];
+
+  // Realizados avaliados
+  (realizados14d || []).forEach(w => {
+    const fb = fbState.feedbackRealizadoDado[w.id];
+    if (!fb) return;
+    const data = w.start_date_local ? w.start_date_local.slice(0,10) : '';
+    itens.push({
+      tipo: 'realizado',
+      nome: w.name || w.type || 'Treino',
+      data,
+      dataDisplay: data ? data.split('-').reverse().join('/') : '—',
+      dur: w.moving_time ? Math.round(w.moving_time/60) + 'min' : '',
+      fb,
+      perguntas: FB_PERGUNTAS_REALIZADO
+    });
+  });
+
+  // Gerados avaliados
+  Object.entries(fbState.feedbackGeradoDado).forEach(([id, fb]) => {
+    const item = fbState.pendentesGerados.find(p => p.id === id);
+    const w = item ? item.workout : null;
+    itens.push({
+      tipo: 'gerado',
+      nome: w ? w.title : id,
+      data: fb.timestamp ? fb.timestamp.slice(0,10) : '',
+      dataDisplay: fb.timestamp ? fb.timestamp.slice(0,10).split('-').reverse().join('/') : '—',
+      dur: w ? w.duration + 'min' : '',
+      fb,
+      perguntas: FB_PERGUNTAS_GERADO
+    });
+  });
+
+  if (itens.length === 0) {
+    section.style.display = 'none';
+    return;
+  }
+
+  // Ordenar: mais recentes primeiro
+  itens.sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+  section.style.display = 'block';
+  list.innerHTML = itens.map((item, idx) => {
+    const isBadgeRealizado = item.tipo === 'realizado';
+    const badgeBg  = isBadgeRealizado ? 'rgba(59,130,246,0.12)' : 'rgba(232,93,4,0.12)';
+    const badgeCol = isBadgeRealizado ? '#3b82f6' : 'var(--orange)';
+    const badgeLabel = isBadgeRealizado ? 'Realizado' : 'Gerado';
+    const icon = isBadgeRealizado ? '🚴' : '🤖';
+
+    // Linhas de respostas
+    const linhasRespostas = item.perguntas.map(p => {
+      const resp = item.fb.respostas?.[p.id];
+      if (!resp) return '';
+      return `<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--muted)">${p.texto}</span>
+        <span style="font-weight:600;color:var(--ink);text-align:right;max-width:50%">${resp}</span>
+      </div>`;
+    }).filter(Boolean).join('');
+
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;overflow:hidden">
+      <div onclick="toggleAvaliadoCard(${idx})" style="padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="font-size:20px;width:36px;height:36px;background:${badgeBg};border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.nome}</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">${item.dataDisplay}${item.dur ? ' · ' + item.dur : ''}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <div style="font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;background:${badgeBg};color:${badgeCol};text-transform:uppercase">${badgeLabel}</div>
+          <div id="avaliado-chevron-${idx}" style="color:var(--muted);font-size:12px;transition:transform 0.2s">▼</div>
+        </div>
+      </div>
+      <div id="avaliado-detail-${idx}" style="display:none;padding:0 14px 12px 14px">
+        <div style="border-top:1px solid var(--border);padding-top:10px">${linhasRespostas || '<span style="font-size:12px;color:var(--muted)">Sem respostas registadas.</span>'}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleAvaliadoCard(idx) {
+  const detail  = document.getElementById(`avaliado-detail-${idx}`);
+  const chevron = document.getElementById(`avaliado-chevron-${idx}`);
+  if (!detail) return;
+  const aberto = detail.style.display !== 'none';
+  detail.style.display = aberto ? 'none' : 'block';
+  if (chevron) chevron.style.transform = aberto ? '' : 'rotate(180deg)';
+}
+
+function abrirFeedbackDropdown() {
+  const val = document.getElementById('fb-dropdown').value;
+  if (!val) return;
+  const [tipo, id] = val.split(':');
+  if (tipo === 'realizado') abrirFormRealizado(id);
+  else if (tipo === 'gerado') abrirFormGerado(id);
+}
+
+function abrirFormRealizado(activityId) {
+  const w = (appState.workouts || []).find(x => String(x.id) === String(activityId));
+  if (!w) return;
+  fbState.formAberto = { tipo: 'realizado', id: activityId };
+  const data = w.start_date_local ? w.start_date_local.slice(0,10).split('-').reverse().join('/') : '—';
+  const dur  = w.moving_time ? Math.round(w.moving_time/60) + 'min' : '—';
+  renderFbForm({
+    icon: '🚴', titulo: w.name || w.type || 'Treino', sub: `${data} · ${dur}`,
+    perguntas: FB_PERGUNTAS_REALIZADO, tipo: 'realizado', id: activityId
+  });
+}
+
+function abrirFormGerado(workoutId) {
+  const item = fbState.pendentesGerados.find(x => String(x.id) === String(workoutId));
+  if (!item) return;
+  fbState.formAberto = { tipo: 'gerado', id: workoutId };
+  const w = item.workout;
+  renderFbForm({
+    icon: FB_ICONS[w.type] || '🏋️', titulo: w.title, sub: `Gerado · ${w.duration}min · ${w.tss} TSS`,
+    perguntas: FB_PERGUNTAS_GERADO, tipo: 'gerado', id: workoutId
+  });
+}
+
+function renderFbForm({ icon, titulo, sub, perguntas, tipo, id }) {
+  const container = document.getElementById('fb-form-container');
+  const blocos = perguntas.map(p => {
+    if (p.tipo === 'texto') {
+      return `<div class="question-block" style="margin-bottom:20px">
+        <div style="font-size:14px;font-weight:500;margin-bottom:10px">${p.texto}</div>
+        <input type="text" id="fb-q-${p.id}" placeholder="Escreve aqui (opcional)..." style="width:100%;background:var(--paper);border:1.5px solid var(--border);border-radius:9px;padding:10px 12px;font-size:13px;font-family:'Outfit',sans-serif;color:var(--ink)">
+      </div>`;
+    }
+    const opts = p.opcoes.map(o => `<div class="fb-option-btn" data-q="${p.id}" data-v="${o}" onclick="selecionarFbOpcao(this)" style="flex:1;min-width:90px;background:var(--paper);border:1.5px solid var(--border);border-radius:9px;padding:10px 8px;font-size:12.5px;text-align:center;color:var(--muted);font-weight:500;cursor:pointer">${o}</div>`).join('');
+    return `<div class="question-block" style="margin-bottom:20px">
+      <div style="font-size:14px;font-weight:500;margin-bottom:10px">${p.texto}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${opts}</div>
+    </div>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="section-label" style="font-size:13px">A avaliar</div>
+    <div style="background:var(--paper2);border:1px solid var(--border);border-radius:14px;padding:18px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+        <div style="font-size:20px">${icon}</div>
+        <div style="font-size:16px;font-weight:600">${titulo}</div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:18px;margin-top:2px">${sub}</div>
+      ${blocos}
+      <button onclick="guardarFeedback('${tipo}','${id}')" style="width:100%;background:var(--orange);color:white;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:600;margin-top:6px;font-family:'Outfit',sans-serif;cursor:pointer">Guardar feedback</button>
+    </div>`;
+  container.scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+
+function selecionarFbOpcao(el) {
+  const q = el.dataset.q;
+  document.querySelectorAll(`.fb-option-btn[data-q="${q}"]`).forEach(btn => {
+    btn.style.borderColor = 'var(--border)'; btn.style.background = 'var(--paper)'; btn.style.color = 'var(--muted)'; btn.style.fontWeight = '500';
+    btn.removeAttribute('data-selected');
+  });
+  el.style.borderColor = 'var(--orange)'; el.style.background = 'rgba(232,93,4,0.08)'; el.style.color = 'var(--orange)'; el.style.fontWeight = '600';
+  el.setAttribute('data-selected', 'true');
+}
+
+async function guardarFeedback(tipo, id) {
+  const perguntas = tipo === 'realizado' ? FB_PERGUNTAS_REALIZADO : FB_PERGUNTAS_GERADO;
+  const respostas = {};
+  for (const p of perguntas) {
+    if (p.tipo === 'texto') {
+      const val = document.getElementById(`fb-q-${p.id}`)?.value?.trim();
+      if (val) respostas[p.id] = val;
+    } else {
+      const selecionado = document.querySelector(`.fb-option-btn[data-q="${p.id}"][data-selected="true"]`);
+      if (!selecionado) { showAlert(`Por favor responde a: "${p.texto}"`); return; }
+      respostas[p.id] = selecionado.dataset.v;
+    }
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'save-feedback', tipo, id, respostas })
+    });
+    let data = {};
+    try { data = await res.json(); } catch(_) {}
+    if (!res.ok) throw new Error(data.error || `Falha ao guardar (status ${res.status})`);
+    showAlert('✅ Feedback guardado!');
+    await carregarFeedback();
+  } catch (err) {
+    console.error('[feedback] erro ao guardar:', err);
+    showAlert('Erro ao guardar feedback: ' + err.message);
+  }
+}
+
+// Guardar um treino gerado no Redis (chamado quando "Criar" é clicado ou o
+// recomendado vem pronto) para poder aparecer depois como pendente de feedback.
+async function registarTreinoParaFeedback(workoutRec) {
+  try {
+    await fetch(`${API_BASE}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'save-workout', workoutId: `${workoutRec.type}-${Date.now()}`, workout: workoutRec })
+    });
+  } catch (err) {
+    console.error('[feedback] erro ao registar treino:', err);
+  }
+}
