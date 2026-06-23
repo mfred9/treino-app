@@ -6,7 +6,7 @@ import {
   getFallbackTreino, normalizeWorkout, validateWorkout
 } from './workout-engine-v2.js';
 
-import { buildPromptTreinos } from './generate-recommendations-v2.js';
+import { buildPromptTreinos, TIPO_GUIA } from './generate-recommendations-v2.js';
 
 // ─── Prompt parcial (dias 1-4 ou dias 5-7) ───────────────────────────────────
 function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, wellnessData = null) {
@@ -43,6 +43,9 @@ REGRAS CRÍTICAS:
 8. Para Recovery, Endurance, Tempo e Over-Under: mantém a lógica própria de cada tipo.
 9. Cada bloco ≤ 20min. Descanso activo ≤ 3min.
 10. Inclui "cadencia" em 1-2 blocos por treino (ex: 60rpm para força, 95-100rpm para rotação).
+
+GUIA DETALHADO POR TIPO (segue rigorosamente para cada dia):
+${Object.entries(TIPO_GUIA).map(([tipo, guia]) => `• ${tipo}: ${guia.blocos_guia}`).join('\n')}
 
 RESPONDE APENAS JSON:
 {

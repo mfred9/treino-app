@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v92 - Dashboard Inteligente</title>
+<title>Treino App v93 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -105,17 +105,18 @@ input#ftp-input::-webkit-inner-spin-button,
 input#ftp-input::-webkit-outer-spin-button { -webkit-appearance: none; }
 
 select#duration-select {
-  background: rgba(245,242,235,0.06);
-  border: 0.5px solid rgba(245,242,235,0.12);
-  border-radius: 6px; color: rgba(245,242,235,0.5);
-  font-size: 20px; font-weight: 500;
-  padding: 6px 24px 6px 12px;
-  outline: none; cursor: pointer;
-  font-family: 'Outfit', sans-serif; appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='rgba(245,242,235,0.3)' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 7px center;
+  background: var(--paper2);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 12px;
+  outline: none;
+  cursor: pointer;
+  font-family: inherit;
 }
-select#duration-select option { background: #1a1a22; }
+select#duration-select option { background: var(--paper2); }
 
 .btn-analyze {
   background: var(--orange); border: none; border-radius: 6px;
@@ -756,7 +757,6 @@ footer {
   .ftp-val, input#ftp-input { font-size: 20px; width: 36px; }
   .ftp-unit { font-size: 17px; }
   .ftp-status { display: none; }
-  select#duration-select { font-size: 17px; padding: 5px 20px 5px 8px; }
   .btn-analyze { font-size: 17px; padding: 7px 10px; }
   .avatar { display: none; }
   .api-bar { padding: 5px 14px; }
@@ -832,7 +832,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v92</div>
+      <div class="header-title">TREINO <em>APP</em> v93</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1358,11 +1358,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v92 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v93 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v92"></script>
+<script src="app.js?v93"></script>
 </body>
 </html>
