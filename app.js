@@ -410,11 +410,13 @@ function hrReadOnlyCell(value) {
 function updateAnaliseUI() {
   const analise = appState.analise;
   const box     = document.getElementById('analise-box');
+  if (!box) return;
   if (!analise) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  document.getElementById('analise-geral').textContent = analise.analise_geral || '';
-  document.getElementById('analise-recomendacao').innerHTML =
-    `<strong>💡 Recomendado: ${analise.recomendado || '—'}</strong><br><br>${analise.justificacao_detalhada || ''}`;
+  const elGeral = document.getElementById('analise-geral');
+  const elRec   = document.getElementById('analise-recomendacao');
+  if (elGeral) elGeral.textContent = analise.analise_geral || '';
+  if (elRec)   elRec.innerHTML = `<strong>💡 Recomendado: ${analise.recomendado || '—'}</strong><br><br>${analise.justificacao_detalhada || ''}`;
 }
 
 // ── Recommendations UI ────────────────────────────────────────────────────────

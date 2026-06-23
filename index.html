@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v90 - Dashboard Inteligente</title>
+<title>Treino App v91 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -832,7 +832,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v90</div>
+      <div class="header-title">TREINO <em>APP</em> v91</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -970,38 +970,34 @@ footer {
         </div>
 
         <!-- GRID TREINOS -->
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:28px;margin-bottom:16px">
-          <div class="ftp-pill">
-            <div class="ftp-group">
-              <div class="ftp-lbl">FTP</div>
-              <div class="ftp-row">
-                <input type="number" id="ftp-input" placeholder="240" min="100" max="500">
-                <span class="ftp-unit">W</span>
-              </div>
-              <div id="ftp-status" class="ftp-status">a carregar...</div>
-            </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:28px;margin-bottom:16px">
+          <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
+            <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">FTP</span>
+            <input type="number" id="ftp-input" placeholder="240" min="100" max="500" style="width:52px;background:transparent;border:none;outline:none;font-size:15px;font-weight:700;color:var(--ink);font-family:'JetBrains Mono',monospace;-moz-appearance:textfield">
+            <span style="font-size:12px;color:var(--muted)">W</span>
+            <div id="ftp-status" style="font-size:10px;color:var(--muted);margin-left:2px">—</div>
           </div>
-          <select id="duration-select" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink)">
+          <select id="duration-select" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
             <option value="45">45 min</option>
             <option value="60" selected>60 min</option>
             <option value="75">75 min</option>
             <option value="90">90 min</option>
           </select>
           <select id="duration-select-v2" style="display:none"></select>
-          <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Gerar Treinos</button>
+          <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
         </div>
 
         <!-- Barra de progresso IA -->
-        <div id="ai-progress-bar" style="display:none;margin-bottom:12px">
+        <div id="ai-progress-bar-v2" style="display:none;margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="ai-progress-label">A gerar treinos...</div>
-            <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step">0 / 2</div>
+            <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="ai-progress-label-v2">A gerar treinos...</div>
+            <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step-v2">0 / 2</div>
           </div>
           <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden">
-            <div id="ai-progress-fill" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
+            <div id="ai-progress-fill-v2" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
           </div>
         </div>
-        <div id="ai-progress-bar-v2" style="display:none"></div>
+        <div id="ai-progress-bar" style="display:none"></div>
 
         <div class="workouts-grid" id="recommendations-grid-v2">
           <div class="empty-state">
@@ -1362,11 +1358,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v90 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v91 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v90"></script>
+<script src="app.js?v91"></script>
 </body>
 </html>
