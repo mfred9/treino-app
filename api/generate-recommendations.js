@@ -4,7 +4,7 @@ import {
   callAI, ZONES, sanitize, buildIntervals, calcTSS,
   buildDescription, buildZWO, toFrontend,
   formatWellnessForPrompt, validateWorkout, normalizeWorkout, getFallbackTreino
-} from './workout-engine.js';
+} from './workout-engine-v2.js';
 
 // ─── Personalidades dos treinos (prompt) ──────────────────────────────────────
 const TIPO_GUIA = {

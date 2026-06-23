@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v89 - Dashboard Inteligente</title>
+<title>Treino App v90 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -462,10 +462,12 @@ tbody tr:hover td { background: var(--paper3); }
   font-size: 12px; font-weight: 500;
 }
 .fallback-badge {
-  font-size: 17px; font-weight: 500;
-  background: rgba(232,93,4,0.08); color: var(--orange);
-  border: 0.5px solid var(--orange-brd);
-  padding: 1px 6px; border-radius: 6px; margin-left: 5px;
+  font-size: 11px; font-weight: 700;
+  background: rgba(239,68,68,0.12); color: #ef4444;
+  border: 1px solid rgba(239,68,68,0.4);
+  padding: 2px 8px; border-radius: 6px; margin-left: 6px;
+  text-transform: uppercase; letter-spacing: 0.5px;
+  vertical-align: middle;
 }
 
 /* MyWhoosh */
@@ -830,7 +832,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v89</div>
+      <div class="header-title">TREINO <em>APP</em> v90</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -858,23 +860,6 @@ footer {
       </div>
     </div>
     <div class="header-controls">
-      <div class="ftp-pill">
-        <div class="ftp-group">
-          <div class="ftp-lbl">FTP</div>
-          <div class="ftp-row">
-            <input type="number" id="ftp-input" placeholder="240" min="100" max="500">
-            <span class="ftp-unit">W</span>
-          </div>
-          <div id="ftp-status" class="ftp-status">a carregar...</div>
-        </div>
-      </div>
-      <select id="duration-select">
-        <option value="45">45 min</option>
-        <option value="60" selected>60 min</option>
-        <option value="75">75 min</option>
-        <option value="90">90 min</option>
-      </select>
-      <button id="btn-analyze" class="btn-analyze">🧠 Treinos</button>
     </div>
     <div class="avatar">FM</div>
   </div>
@@ -917,7 +902,6 @@ footer {
   <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
-  <button class="tab-btn" onclick="switchTab('treinos')">🧪 Treinos</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
@@ -985,24 +969,44 @@ footer {
           <div id="analise-recomendacao" class="analysis-rec"></div>
         </div>
 
-        <!-- GRID 9 TREINOS -->
-        <div class="section-label" style="margin-top:28px">Todos os treinos</div>
+        <!-- GRID TREINOS -->
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:28px;margin-bottom:16px">
+          <div class="ftp-pill">
+            <div class="ftp-group">
+              <div class="ftp-lbl">FTP</div>
+              <div class="ftp-row">
+                <input type="number" id="ftp-input" placeholder="240" min="100" max="500">
+                <span class="ftp-unit">W</span>
+              </div>
+              <div id="ftp-status" class="ftp-status">a carregar...</div>
+            </div>
+          </div>
+          <select id="duration-select" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink)">
+            <option value="45">45 min</option>
+            <option value="60" selected>60 min</option>
+            <option value="75">75 min</option>
+            <option value="90">90 min</option>
+          </select>
+          <select id="duration-select-v2" style="display:none"></select>
+          <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Gerar Treinos</button>
+        </div>
 
         <!-- Barra de progresso IA -->
         <div id="ai-progress-bar" style="display:none;margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
             <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="ai-progress-label">A gerar treinos...</div>
-            <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step">0 / 3</div>
+            <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step">0 / 2</div>
           </div>
           <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden">
             <div id="ai-progress-fill" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
           </div>
         </div>
+        <div id="ai-progress-bar-v2" style="display:none"></div>
 
-        <div class="workouts-grid" id="recommendations-grid">
+        <div class="workouts-grid" id="recommendations-grid-v2">
           <div class="empty-state">
             <div class="empty-icon">🤖</div>
-            <p>Escolhe a duração e clica em "Treinos"</p>
+            <p>Escolhe a duração e clica em "Gerar Treinos"</p>
           </div>
         </div>
 
@@ -1287,43 +1291,6 @@ footer {
   </div> <!-- /tab-features -->
 
   <!-- ══ TAB: TREINOS (laboratório experimental — isolado das Recomendações) ══ -->
-  <div id="tab-treinos" class="tab-panel">
-    <div style="padding:18px 20px">
-
-      <div style="background:rgba(232,93,4,0.08);border:1px solid var(--orange-brd);border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:12px;color:var(--muted);line-height:1.6">
-        🧪 <strong>Laboratório experimental.</strong> Esta tab usa um motor de geração separado (workout-engine-v2) para testar treinos com mais variedade de intensidade, sem afectar o Dashboard ou o Plano de 7 dias.
-      </div>
-
-      <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px;flex-wrap:wrap">
-        <select id="duration-select-v2" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink)">
-          <option value="45">45 min</option>
-          <option value="60" selected>60 min</option>
-          <option value="75">75 min</option>
-          <option value="90">90 min</option>
-        </select>
-        <button id="btn-analyze-v2" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧪 Gerar Treinos (v2)</button>
-      </div>
-
-      <!-- Barra de progresso -->
-      <div id="ai-progress-bar-v2" style="display:none;margin-bottom:12px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <div style="font-size:12px;color:var(--orange);font-family:'JetBrains Mono',monospace" id="ai-progress-label-v2">A gerar treinos...</div>
-          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace" id="ai-progress-step-v2">0 / 3</div>
-        </div>
-        <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden">
-          <div id="ai-progress-fill-v2" style="height:100%;background:var(--orange);border-radius:2px;width:0%;transition:width 0.5s ease"></div>
-        </div>
-      </div>
-
-      <div class="workouts-grid" id="recommendations-grid-v2">
-        <div class="empty-state">
-          <div class="empty-icon">🧪</div>
-          <p>Escolhe a duração e clica em "Gerar Treinos (v2)"</p>
-        </div>
-      </div>
-
-    </div>
-  </div> <!-- /tab-treinos -->
 
   <!-- ══ TAB: FEEDBACK (avaliar treinos realizados e gerados) ══ -->
   <div id="tab-feedback" class="tab-panel">
@@ -1395,11 +1362,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v89 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v90 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v89"></script>
+<script src="app.js?v90"></script>
 </body>
 </html>

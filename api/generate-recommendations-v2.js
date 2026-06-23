@@ -143,94 +143,25 @@ NOTAS:
 - Zonas válidas: z1_recovery, z2_endurance, z3_tempo, z4_sweetspot, z5_threshold, z7_vo2max, z8_anaerobic, z9_sprint`;
 }
 
-function buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData = null) {
-  const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
-  const workoutsText = recentWorkouts.slice(0, 5).map(w => {
-    const mins = Math.round((w.moving_time || 0) / 60);
-    const tss  = Math.round(w.icu_training_load || 0);
-    const IF   = w.icu_intensity ? w.icu_intensity.toFixed(2) : null;
-    const zona = !IF ? '' : IF >= 0.95 ? ' [threshold+]' : IF >= 0.88 ? ' [sweet spot]' : IF >= 0.76 ? ' [tempo]' : IF >= 0.65 ? ' [endurance]' : ' [recovery]';
-    return `- ${new Date(w.start_date_local).toLocaleDateString('pt-PT')}: ${mins}min, TSS ${tss}${IF ? `, IF ${IF}${zona}` : ''}${w.perceived_exertion ? `, RPE ${w.perceived_exertion}` : ''}`;
-  }).join('\n') || '- Sem dados';
 
-  const wpkg = athleteData.weight ? ` (${(athleteData.ftp / athleteData.weight).toFixed(2)} W/kg)` : '';
-
-  return `És um treinador profissional de ciclismo XCO. Analisa os dados e recomenda o treino mais adequado para hoje.
-
-ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}
-Ramp Rate: ${athleteData.rampRate != null ? athleteData.rampRate.toFixed(1) + ' CTL/sem' : 'n/d'}${athleteData.rampRate > 5 ? ' ⚠️ carga elevada' : ''}
-TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}
-
-TREINOS DISPONÍVEIS: ${tiposDisponiveis.join(', ')}
-
-RESPONDE APENAS JSON:
-{
-  "recomendado": "Sweet Spot",
-  "justificacao_detalhada": "Análise detalhada (mínimo 3 frases) explicando TSB, últimos treinos e porquê este treino hoje.",
-  "analise_geral": "Resumo do estado do atleta em 1-2 frases.",
-  "justificacoes": {
-    "Recovery": "Descrição de 2-3 frases do treino Recovery.",
-    "Endurance": "...",
-    "Tempo": "...",
-    "Sweet Spot": "...",
-    "Threshold": "...",
-    "Over-Under": "...",
-    "VO2 Max": "...",
-    "Anaerobic": "...",
-    "Sprint": "..."
-  }
-}`;
-}
-
-async function processGrupo(tipos, athleteData, recentWorkouts, duration, aiConfig, wellnessData = null) {
+async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData) {
   try {
-    const prompt   = buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData);
-    const parsed   = await callAI(prompt, aiConfig);
-    const treinos  = parsed.treinos || [];
-    return tipos.map(tipo => {
-      const raw   = treinos.find(w => w.tipo === tipo);
-      const norm  = raw ? normalizeWorkout(raw) : null;
-      const found = norm && validateWorkout(norm) ? norm : null;
-      if (found) return sanitize(found, duration);
-      console.log(`Fallback individual: ${tipo}`);
-      const w = sanitize(getFallbackTreino(tipo, duration), duration);
-      w.isFallback = true;
-      return w;
-    });
+    const prompt  = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData);
+    const parsed  = await callAI(prompt, aiConfig);
+    const treinos = parsed.treinos || [];
+    const raw     = treinos.find(w => w.tipo === tipo);
+    const norm    = raw ? normalizeWorkout(raw) : null;
+    const found   = norm && validateWorkout(norm) ? norm : null;
+    if (found) return sanitize(found, duration);
+    console.log(`[v2] Fallback para ${tipo}`);
+    const w = sanitize(getFallbackTreino(tipo, duration), duration);
+    w.isFallback = true;
+    return w;
   } catch (err) {
-    console.error(`Erro grupo [${tipos.join(', ')}]:`, err.message);
-    return tipos.map(tipo => {
-      const w = sanitize(getFallbackTreino(tipo, duration), duration);
-      w.isFallback = true;
-      return w;
-    });
-  }
-}
-
-async function processAnalise(athleteData, recentWorkouts, tiposDisponiveis, aiConfig, wellnessData = null) {
-  try {
-    return await callAI(buildPromptAnalise(athleteData, recentWorkouts, tiposDisponiveis, wellnessData), aiConfig);
-  } catch (err) {
-    console.error('Erro na análise:', err.message);
-    const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
-    const recomendado = tsb < -10 ? 'Recovery' : tsb > 15 ? 'Threshold' : tsb > 5 ? 'Sweet Spot' : 'Endurance';
-    return {
-      recomendado,
-      justificacao_detalhada: `Com TSB de ${tsb > 0 ? '+' : ''}${tsb}, CTL ${Math.round(athleteData.ctl||0)} e ATL ${Math.round(athleteData.atl||0)}, o treino de ${recomendado} é o mais adequado.`,
-      analise_geral: `TSB: ${tsb > 0 ? '+' : ''}${tsb} — ${tsb > 10 ? 'Boa forma.' : tsb < -10 ? 'Fadiga acumulada.' : 'Estado neutro.'}`,
-      justificacoes: {
-        'Recovery': 'Pedalada suave a 50-60% FTP para recuperação activa.',
-        'Endurance': 'Base aeróbica a 65-75% FTP.',
-        'Tempo': 'Esforço sustentado a 76-87% FTP.',
-        'Sweet Spot': 'Zona de maior eficiência — 88-94% FTP.',
-        'Threshold': 'Trabalho no FTP (95-105%).',
-        'Over-Under': 'Alternância threshold/VO2max.',
-        'VO2 Max': 'Intervalos a 108-120% FTP.',
-        'Anaerobic': 'Esforços explosivos a 121-150% FTP.',
-        'Sprint': 'Sprints máximos acima de 150% FTP.'
-      },
-      isFallback: true
-    };
+    console.error(`[v2] Erro ao gerar ${tipo}:`, err.message);
+    const w = sanitize(getFallbackTreino(tipo, duration), duration);
+    w.isFallback = true;
+    return w;
   }
 }
 
@@ -242,22 +173,18 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null, tipoUnico = null, modo = null, tipos = [] } = req.body || {};
-  const ftp    = athleteData?.ftp;
-
-  console.log('[DIAGNÓSTICO] modo recebido:', JSON.stringify(modo), '| tipos:', JSON.stringify(tipos), '| tipoUnico:', JSON.stringify(tipoUnico), '| body keys:', Object.keys(req.body || {}));
+  const ftp = athleteData?.ftp;
 
   if (!ftp || ftp < 100 || ftp > 500) return res.status(400).json({ error: 'FTP inválido.' });
 
   // ── MODO DRAFTS: gera rascunhos locais SEM IA (instantâneo) ────────────────
-  // Usado pela ideia #2 — popula os tipos não-recomendados com valores
-  // estimados (TSS/duração/%FTP), sem gastar chamadas de IA.
   if (modo === 'drafts') {
     if (!Array.isArray(tipos) || tipos.length === 0) return res.status(400).json({ error: 'Lista de tipos vazia.' });
     const drafts = tipos.map((tipo, i) => {
       const w         = sanitize(getFallbackTreino(tipo, duration), duration);
       const intervals = buildIntervals(w, ftp);
-      const rec        = toFrontend(w, intervals, ftp, i, '');
-      rec.isDraft      = true; // marca explícita: valores estimados, ainda não gerados pela IA
+      const rec       = toFrontend(w, intervals, ftp, i, '');
+      rec.isDraft     = true;
       return rec;
     });
     return res.status(200).json({ drafts });
@@ -268,51 +195,14 @@ export default async function handler(req, res) {
 
   const aiConfig = { model, provider, apiKey };
 
-  // ── MODO SINGLE: gera apenas 1 tipo via IA (botão "Criar" de um rascunho) ──
-  // Usado pela ideia #2 — reduz chamadas à IA gerando só o que o utilizador
-  // efectivamente pede, em vez dos 9 tipos de uma vez.
+  // ── MODO SINGLE: gera apenas 1 tipo via IA (botão "Criar" ou treino recomendado) ──
   if (tipoUnico) {
-    const [resultado] = await processGrupo([tipoUnico], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
+    const resultado = await gerarTipoUnico(tipoUnico, athleteData, recentWorkouts, duration, aiConfig, wellnessData);
     const intervals = buildIntervals(resultado, ftp);
     const rec       = toFrontend(resultado, intervals, ftp, 0, '');
     if (resultado.isFallback) rec.isFallback = true;
     return res.status(200).json({ recommendation: rec });
   }
 
-  const grupos   = [
-    ['Recovery', 'Endurance', 'Tempo'],
-    ['Sweet Spot', 'Threshold', 'Over-Under'],
-    ['VO2 Max', 'Anaerobic', 'Sprint']
-  ];
-
-  // Sequencial com pausa reduzida — sequencial já respeita o RPM do Gemini (1 chamada de cada vez)
-  const g1 = await processGrupo(grupos[0], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
-  await new Promise(r => setTimeout(r, 1500));
-  const g2 = await processGrupo(grupos[1], athleteData, recentWorkouts, duration, aiConfig, wellnessData);
-  await new Promise(r => setTimeout(r, 1500));
-  const [g3, analise] = await Promise.all([
-    processGrupo(grupos[2], athleteData, recentWorkouts, duration, aiConfig, wellnessData),
-    processAnalise(athleteData, recentWorkouts, grupos.flat(), aiConfig, wellnessData)
-  ]);
-
-  const recommendations = [...g1, ...g2, ...g3].map((w, i) => {
-    const justificacao = analise.justificacoes?.[w.tipo] || '';
-    const intervals    = buildIntervals(w, ftp);
-    const rec          = toFrontend(w, intervals, ftp, i, justificacao);
-    if (w.isFallback || analise.isFallback) rec.isFallback = true;
-    return rec;
-  });
-
-  const recIdx = recommendations.findIndex(r => r.title === analise.recomendado);
-  if (recIdx >= 0) recommendations[recIdx].isRecomendado = true;
-
-  return res.status(200).json({
-    recommendations,
-    analise: {
-      recomendado:           analise.recomendado,
-      justificacao_detalhada: analise.justificacao_detalhada,
-      analise_geral:         analise.analise_geral
-    },
-    debug: { total: recommendations.length, ftp, duration }
-  });
+  return res.status(400).json({ error: 'Modo não reconhecido. Usa modo=drafts ou tipoUnico.' });
 }

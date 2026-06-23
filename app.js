@@ -751,7 +751,7 @@ function checkAutoAnalysis() {
   if (appState.lastAnalysis) {
     if (new Date(appState.lastAnalysis).toDateString() === now.toDateString()) return;
   }
-  if (getActiveFtp()) analyzeAndRecommend();
+  if (getActiveFtp()) analyzeAndRecommendV2();
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -766,7 +766,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (appState.analise)     updateAnaliseUI();
   renderWeeklyHeaderFromState();
   checkOverreaching();
-  if ((appState.recommendations||[]).length) updateRecommendationsUI();
+  if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
   updateLastSyncUI();
 
   // FTP manual
@@ -794,9 +794,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // API selector e contadores
   initApiSelector();
   loadApiCounters();
-
-  // Botão analisar
-  document.getElementById('btn-analyze').addEventListener('click', analyzeAndRecommend);
 
   // Sincronizar dados em background
   try { await fetchIntervalsData(); } catch(e) {}
@@ -2329,8 +2326,8 @@ async function analyzeAndRecommendV2() {
     showAlert('⚠️ Introduz o teu FTP antes de analisar.');
     return;
   }
-  const btn      = document.getElementById('btn-analyze-v2');
-  const duration = parseInt(document.getElementById('duration-select-v2').value);
+  const btn      = document.getElementById('btn-analyze');
+  const duration = parseInt(document.getElementById('duration-select').value);
   btn.disabled   = true;
 
   const progressBar   = document.getElementById('ai-progress-bar-v2');
@@ -2429,11 +2426,22 @@ async function analyzeAndRecommendV2() {
 
     const recomendado = { ...dataRec.recommendation, isRecomendado: true };
     appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
-      .map((r, i) => ({ ...r, id: i + 1 })); // IDs únicos após juntar rascunhos + recomendado
+      .map((r, i) => ({ ...r, id: i + 1 }));
 
-    registarTreinoParaFeedback(recomendado); // ideia #3 — disponibiliza para avaliação
+    // Preencher painel de análise com contexto do treino recomendado
+    appState.analise = {
+      recomendado:            recomendado.title,
+      analise_geral:          recomendado.contexto_hoje || '',
+      justificacao_detalhada: recomendado.justificacao  || recomendado.contexto_hoje || ''
+    };
+    appState.lastAnalysis = new Date().toISOString();
 
+    saveState();
+    await incrementApiCounter(selectedModel);
+    updateAnaliseUI();
+    registarTreinoParaFeedback(recomendado);
     updateRecommendationsUIV2();
+    updateLastSyncUI();
     showAlert(`✅ Treino recomendado (${tipoRecomendado}) gerado! Os restantes 8 ficam como rascunho — clica "Criar" para os gerar via IA.`, 'success');
   } catch(err) {
     console.error('analyzeAndRecommendV2:', err);
@@ -2449,7 +2457,7 @@ async function analyzeAndRecommendV2() {
 async function criarTreinoV2(tipo, btnEl) {
   const ftp = getActiveFtp();
   if (!ftp) { showAlert('⚠️ Introduz o teu FTP antes de criar.'); return; }
-  const duration = parseInt(document.getElementById('duration-select-v2').value);
+  const duration = parseInt(document.getElementById('duration-select').value);
 
   const originalText = btnEl.textContent;
   btnEl.disabled   = true;
@@ -2475,7 +2483,12 @@ async function criarTreinoV2(tipo, btnEl) {
     const idx = (appState.recommendationsV2 || []).findIndex(r => r.title === tipo);
     if (idx >= 0) {
       const idOriginal = appState.recommendationsV2[idx].id;
-      appState.recommendationsV2[idx] = { ...data.recommendation, id: idOriginal };
+      appState.recommendationsV2[idx] = {
+        ...data.recommendation,
+        id: idOriginal,
+        contexto_hoje: data.recommendation.contexto_hoje || '',
+        motivacao:     data.recommendation.motivacao     || ''
+      };
     }
 
     registarTreinoParaFeedback(data.recommendation); // ideia #3 — disponibiliza para avaliação
@@ -2492,10 +2505,12 @@ async function criarTreinoV2(tipo, btnEl) {
 
 function updateRecommendationsUIV2() {
   const grid = document.getElementById('recommendations-grid-v2');
+  const dest = document.getElementById('rec-destacado');
   const recs = appState.recommendationsV2 || [];
 
   if (!recs.length) {
-    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🧪</div><p>Escolhe a duração e clica em "Gerar Treinos (v2)"</p></div>`;
+    if (dest) dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Gerar Treinos" para ver o treino recomendado</div></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Gerar Treinos"</p></div>`;
     return;
   }
 
@@ -2504,6 +2519,10 @@ function updateRecommendationsUIV2() {
     sweetspot:'🎯', threshold:'💪', overunder:'🔀',
     vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
   };
+
+  // Preencher painel de destaque com o treino recomendado
+  const recItem = recs.find(r => r.isRecomendado) || recs[0];
+  if (dest && recItem) dest.innerHTML = buildRecCard(recItem, icons);
 
   grid.innerHTML = recs.map(rec => buildWkCardV2(rec, icons)).join('');
 }
@@ -2557,6 +2576,7 @@ function buildWkCardV2(rec, icons) {
         </div>
       </div>
       <div style="padding:0 12px 8px 12px">${miniViz}</div>
+      ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo. Clica "Criar" para tentar novamente.</div>` : ''}
       ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
       ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
       <div class="wk-detail" id="wk-detail-v2-${rec.id}">

@@ -4,7 +4,7 @@ import {
   callAI, ZONES, sanitize, buildIntervals, calcTSS,
   buildDescription, buildZWO, formatWellnessForPrompt,
   getFallbackTreino, normalizeWorkout, validateWorkout
-} from './workout-engine.js';
+} from './workout-engine-v2.js';
 
 // ─── Prompt parcial (dias 1-4 ou dias 5-7) ───────────────────────────────────
 function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, wellnessData = null) {
