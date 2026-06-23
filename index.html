@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v87 - Dashboard Inteligente</title>
+<title>Treino App v89 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -303,6 +303,12 @@ main { max-width: 1400px; margin: 0 auto; }
 }
 .wk-card:hover { border-color: var(--orange-brd); }
 .wk-card.recommended { background: var(--orange-dim); border-color: var(--orange-brd); }
+.wk-card.draft {
+  background: rgba(148,163,184,0.05);
+  border-color: rgba(148,163,184,0.35);
+  border-style: dashed;
+}
+.wk-card.draft:hover { border-color: rgba(148,163,184,0.6); }
 
 /* Linha principal do card — sempre visível */
 .wk-main {
@@ -349,6 +355,13 @@ main { max-width: 1400px; margin: 0 auto; }
   transition: opacity 0.15s;
 }
 .wk-btn-mw:hover { opacity: 1; }
+.wk-btn-mw.draft-mw {
+  background: rgba(148,163,184,0.15);
+  border: 0.5px solid rgba(148,163,184,0.4);
+  color: #94a3b8;
+  opacity: 1;
+}
+.wk-btn-mw.draft-mw:hover { background: rgba(148,163,184,0.25); }
 
 .wk-btn-detail {
   background: transparent;
@@ -817,7 +830,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v87</div>
+      <div class="header-title">TREINO <em>APP</em> v89</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1382,11 +1395,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v87 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v89 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v87"></script>
+<script src="app.js?v89"></script>
 </body>
 </html>

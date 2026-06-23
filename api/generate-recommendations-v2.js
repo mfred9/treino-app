@@ -30,13 +30,13 @@ const TIPO_GUIA = {
     personalidade: 'A zona de maior eficiência — 88-94% FTP. Sessão com identidade própria, não uma repetição mecânica de blocos iguais.',
     estrutura: 'Base de sweet spot sustentado com PELO MENOS 3 zonas diferentes (ex: z4_sweetspot + z3_tempo + z7_vo2max + z8_anaerobic). Picos curtos (15-90seg) intercalados, variando o padrão: isolado, consecutivo, ou em escada.',
     aquecimento_nota: 'Aquecimento progressivo z1→z2→z3, 3 degraus, total 8-10min.',
-    blocos_guia: 'Secções de z4_sweetspot de 4-12min, interrompidas por 3-5 picos curtos VARIADOS de z7_vo2max ou z8_anaerobic (15-90seg). Inclui obrigatoriamente 1 secção a z3_tempo. Considera 1 momento com 2 picos consecutivos sem voltar à base. Nunca repetir o mesmo padrão 3+ vezes. Usa "cadencia" em 1-2 secções (ex: 60rpm para força, 95-100rpm para rotação).',
+    blocos_guia: 'Secções de z4_sweetspot de 4-12min, interrompidas por 3-5 picos curtos VARIADOS de z7_vo2max ou z8_anaerobic (15-90seg). Inclui obrigatoriamente 1 secção a z3_tempo. Considera 1 momento com 2 picos consecutivos sem voltar à base. Nunca repetir o mesmo padrão 3+ vezes. Usa "cadencia" em 1-2 secções (ex: 60rpm para força, 95-100rpm para rotação). PROGRESSÃO CRESCENTE OBRIGATÓRIA: cada bloco de z4_sweetspot deve ser ligeiramente mais longo ou com pico mais intenso que o anterior — o esforço máximo fica sempre na segunda metade do treino.',
   },
   'Threshold': {
     personalidade: 'Trabalho directamente no limite do lactato — blocos que exigem concentração total, mas com variedade de estímulo.',
     estrutura: 'Base de z5_threshold com 1-2 picos curtos de z7_vo2max dentro de alguns blocos. Descanso activo a z3_tempo. Rampa de build para 1 bloco (z4→z5). 3+ zonas.',
     aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, 3-4 degraus, total 10min.',
-    blocos_guia: 'Sequência de 3-5 blocos de z5_threshold com durações variáveis (ex: 7, 9, 7, 9min). Intercalar 1-2 picos curtos de z7_vo2max (30-60seg) dentro de blocos mais longos. Considera 1 rampa z4→z5 num bloco. Descanso pode ser z3_tempo (2-3min). Nunca todos os blocos iguais. Usa "cadencia" em 1-2 blocos (ex: 85-90rpm).',
+    blocos_guia: 'Sequência de 3-5 blocos de z5_threshold com durações variáveis (ex: 7, 9, 7, 9min). Intercalar 1-2 picos curtos de z7_vo2max (30-60seg) dentro de blocos mais longos. Considera 1 rampa z4→z5 num bloco. Descanso pode ser z3_tempo (2-3min). Nunca todos os blocos iguais. Usa "cadencia" em 1-2 blocos (ex: 85-90rpm). PROGRESSÃO CRESCENTE OBRIGATÓRIA: os blocos de threshold devem aumentar progressivamente em duração ou intensidade — o bloco mais exigente fica sempre nos últimos 40% do treino.',
   },
   'Over-Under': {
     personalidade: 'Resistência ao lactato — alternância abaixo e acima do threshold, simulando acelerações e quebras de ritmo do XCO.',
@@ -48,19 +48,19 @@ const TIPO_GUIA = {
     personalidade: 'Intervalos que elevam o consumo de oxigénio ao máximo — durações variáveis, nunca todos iguais.',
     estrutura: 'Intervalos z7_vo2max de durações variáveis, com 1-2 picos micro de z8_anaerobic intercalados. Rampa z5→z7 para 1 bloco. Descanso variável. 3+ zonas.',
     aquecimento_nota: 'Aquecimento progressivo z1→z2→z3→z4, total 10-12min.',
-    blocos_guia: 'Sequência de 5-8 blocos de z7_vo2max com durações variáveis (ex: 3, 4, 2, 5, 3min). Intercalar 1-2 picos curtos de z8_anaerobic (20-45seg) entre alguns blocos. Considera 1 rampa z5→z7 num bloco. Descanso variável. Usa "cadencia" em 1-2 blocos (ex: 95-100rpm para activação, 70rpm para força). 3+ zonas: z4+z7+z8.',
+    blocos_guia: 'Sequência de 5-8 blocos de z7_vo2max com durações variáveis (ex: 3, 4, 2, 5, 3min). Intercalar 1-2 picos curtos de z8_anaerobic (20-45seg) entre alguns blocos. Considera 1 rampa z5→z7 num bloco. Descanso variável. Usa "cadencia" em 1-2 blocos (ex: 95-100rpm para activação, 70rpm para força). 3+ zonas: z4+z7+z8. PROGRESSÃO CRESCENTE OBRIGATÓRIA: os intervalos de VO2max devem aumentar em duração ou intensidade ao longo da sessão — os mais longos e exigentes ficam na segunda metade, o último grupo é sempre o mais duro.',
   },
   'Anaerobic': {
     personalidade: 'Potência explosiva acima do VO2max. Simula subidas explosivas do XCO — irregulares, nunca um metrónomo perfeito.',
     estrutura: 'Esforços a z8_anaerobic de duração variável com recuperação que também varia. PELO MENOS 3 zonas: z8 + z3_tempo ou z4_sweetspot + z9_sprint ou z7_vo2max. Inclui 1 momento com 2 esforços intensos consecutivos.',
     aquecimento_nota: 'Aquecimento z1→z2→z3→z4 com 2-3 activações a z8 de 15-20seg. Total 10-12min.',
-    blocos_guia: 'Sequência de 6-10 esforços (maioria z8_anaerobic, variando 1-2 para z9_sprint ou z7_vo2max), durações entre 30seg-2min variáveis, recuperações a z1_recovery entre 1-3min variáveis. Agrupa em 2-3 blocos, com secções de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos. Pelo menos 1 par de esforços consecutivos com recuperação curta (<1min). Usa "cadencia": 50-60rpm para força, 100+rpm para explosão.',
+    blocos_guia: 'Sequência de 6-10 esforços (maioria z8_anaerobic, variando 1-2 para z9_sprint ou z7_vo2max), durações entre 30seg-2min variáveis, recuperações a z1_recovery entre 1-3min variáveis. Agrupa em 2-3 blocos, com secções de 3-6min a z3_tempo ou z4_sweetspot a separar os grupos. Pelo menos 1 par de esforços consecutivos com recuperação curta (<1min). Usa "cadencia": 50-60rpm para força, 100+rpm para explosão. PROGRESSÃO CRESCENTE OBRIGATÓRIA: cada grupo de esforços deve ser mais intenso que o anterior — o primeiro grupo é o mais suave, o último é o mais duro, com os esforços mais longos ou os picos de z9_sprint concentrados no final.',
   },
   'Sprint': {
     personalidade: 'Sprints neuromusculares máximos — qualidade acima de quantidade, com identidade XCO: sprints irregulares, não um metrónomo perfeito.',
     estrutura: 'Sprints z9_sprint com durações variáveis (10-30seg), cadência muito variada (55rpm para força, 110+rpm para explosão), e 1-2 secções de z4_sweetspot ou z3_tempo entre grupos. 3+ zonas.',
     aquecimento_nota: 'Aquecimento z1→z2→z3 com 3-4 sprints de activação de 10-15seg. Total 12-15min.',
-    blocos_guia: 'Sequência de 6-10 sprints z9_sprint com durações variáveis (ex: 0.17min=10s, 0.33min=20s, 0.5min=30s). Recuperação variável a z1_recovery (2-4min). Agrupar em 2-3 blocos, com 1 secção de 4-6min a z4_sweetspot ou z3_tempo a separar os grupos. Usar "cadencia": 55-60rpm em sprints de força, 110+rpm em sprints de explosão. Pelo menos 1 par de sprints consecutivos com recuperação curta (<1min). 3+ zonas: z1+z4+z9.',
+    blocos_guia: 'Sequência de 6-10 sprints z9_sprint com durações variáveis (ex: 0.17min=10s, 0.33min=20s, 0.5min=30s). Recuperação variável a z1_recovery (2-4min). Agrupar em 2-3 blocos, com 1 secção de 4-6min a z4_sweetspot ou z3_tempo a separar os grupos. Usar "cadencia": 55-60rpm em sprints de força, 110+rpm em sprints de explosão. Pelo menos 1 par de sprints consecutivos com recuperação curta (<1min). 3+ zonas: z1+z4+z9. PROGRESSÃO CRESCENTE OBRIGATÓRIA: o primeiro grupo de sprints é mais curto e suave (força, 55rpm), o último grupo é o mais explosivo e rápido (110+rpm), com os sprints mais longos concentrados no bloco final.',
   },
 };
 
@@ -100,6 +100,7 @@ REGRAS CRÍTICAS:
 3. segmento_principal é uma SEQUÊNCIA LIVRE — usa SEMPRE pelo menos 3 zonas diferentes. NUNCA repitas o mesmo bloco com a mesma zona e duração 3+ vezes seguidas. Isso é monótono e inaceitável.
 4. Varia: duração dos esforços, duração dos descansos, zonas entre blocos. Cada treino deve ter uma "assinatura" visual própria.
 5. Aquecimento e arrefecimento como arrays de degraus [{duracao, zona}]
+6. PROGRESSÃO CRESCENTE (obrigatório para Threshold, Sweet Spot, VO2 Max, Anaerobic, Sprint): os esforços mais intensos e longos ficam sempre na segunda metade do treino. O atleta deve sentir que o treino "cresce" — nunca começa no máximo. Para Recovery, Endurance, Tempo e Over-Under, mantém a lógica própria de cada tipo.
 
 EXEMPLOS DE SEGMENTO_PRINCIPAL por tipo (usa como inspiração, NÃO copies exactamente — gera variações criativas):
 
@@ -128,6 +129,8 @@ RESPONDE APENAS JSON:
       ],
       "arrefecimento": [{"duracao": 5, "zona": "z1_recovery"}],
       "duracao_total": ${duration},
+      "contexto_hoje": "Frase curta (1-2 linhas) a explicar porquê este treino faz sentido HOJE para este atleta, com base no TSB/CTL/ATL e treinos recentes.",
+      "motivacao": "Frase motivacional curta e personalizada. Directa, sem clichés. Ex: Hoje o teu corpo está pronto — vai buscar esse limiar.",
       "explicacao_blocos": "Motivo da estrutura escolhida."
     }
   ]

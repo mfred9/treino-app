@@ -2514,26 +2514,26 @@ function buildWkCardV2(rec, icons) {
   const miniViz = buildIntervalBars(rec, 26);
 
   if (rec.isDraft) {
-    // Card "rascunho" — valores estimados localmente, sem IA ainda. Botão
-    // "Criar" chama a IA só para este tipo específico (ver ideia #2).
+    // Card "rascunho" — valores estimados localmente, sem IA ainda.
     return `
-      <div class="wk-card" id="wk-card-v2-${rec.id}" style="opacity:0.7;border-style:dashed">
+      <div class="wk-card draft" id="wk-card-v2-${rec.id}">
         <div class="wk-main">
           <div>
-            <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} <span class="fallback-badge" style="background:rgba(148,163,184,0.15);color:#94a3b8;border-color:rgba(148,163,184,0.3)">📝 rascunho</span></div>
-            <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W (estimado)</div>
+            <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} <span class="fallback-badge" style="background:rgba(148,163,184,0.12);color:#94a3b8;border-color:rgba(148,163,184,0.3)">📝 Rascunho</span></div>
+            <div class="wk-pct" style="color:#94a3b8">${rec.intensity}% FTP · ${rec.power}W (estimado)</div>
           </div>
-          <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
           <div class="wk-right">
             <div class="wk-meta-row">
               <div class="wk-tss">${rec.tss} TSS</div>
               <div class="wk-dur">${rec.duration}min</div>
             </div>
             <div class="wk-btns">
-              <button class="wk-btn-zwo" onclick="criarTreinoV2('${rec.title}', this)">✨ Criar</button>
+              <button class="wk-btn-zwo" style="background:#94a3b8" onclick="criarTreinoV2('${rec.title}', this)">✨ Criar</button>
+              <button class="wk-btn-mw draft-mw" id="btn-upload-v2-${rec.id}" onclick="uploadToMyWhooshV2(${rec.id})">📤 MW</button>
             </div>
           </div>
         </div>
+        <div style="padding:0 12px 8px 12px">${miniViz}</div>
       </div>`;
   }
 
@@ -2544,7 +2544,6 @@ function buildWkCardV2(rec, icons) {
           <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${recomendadoTag}${fallbackNote}</div>
           <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
         </div>
-        <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
         <div class="wk-right">
           <div class="wk-meta-row">
             <div class="wk-tss">${rec.tss} TSS</div>
@@ -2552,10 +2551,14 @@ function buildWkCardV2(rec, icons) {
           </div>
           <div class="wk-btns">
             <button class="wk-btn-zwo" onclick="downloadZWOV2(${rec.id})">📥 .zwo</button>
+            <button class="wk-btn-mw" id="btn-upload-v2-${rec.id}" onclick="uploadToMyWhooshV2(${rec.id})">📤 MW</button>
             <button class="wk-btn-detail" id="wk-detail-btn-v2-${rec.id}" onclick="toggleWkDetailV2(${rec.id})">▼ Detalhes</button>
           </div>
         </div>
       </div>
+      <div style="padding:0 12px 8px 12px">${miniViz}</div>
+      ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
+      ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
       <div class="wk-detail" id="wk-detail-v2-${rec.id}">
         <div class="wk-struct">${rec.description}</div>
         ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
@@ -2594,6 +2597,30 @@ function downloadZWOV2(workoutId) {
   URL.revokeObjectURL(url);
   a.remove();
   showAlert('✅ Ficheiro .zwo (v2) descarregado!', 'success');
+}
+
+async function uploadToMyWhooshV2(workoutId) {
+  const workout = (appState.recommendationsV2||[]).find(r => r.id === workoutId);
+  if (!workout) { showAlert('Treino não encontrado'); return; }
+  if (!workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera o treino primeiro.'); return; }
+
+  const btn = document.getElementById(`btn-upload-v2-${workoutId}`);
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+
+  try {
+    const res  = await fetch(`${API_BASE}/mywhoosh-upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, workout, ftp: getActiveFtp()||200 })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    if (btn) { btn.textContent = '✅'; btn.classList.remove('draft-mw'); }
+    showAlert(`✅ "${workout.title}" enviado para o MyWhoosh!`, 'success');
+  } catch(err) {
+    if (btn) { btn.disabled = false; btn.textContent = '📤 MW'; }
+    showAlert('❌ Erro ao enviar para MyWhoosh: ' + err.message, 'error');
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2746,7 +2773,8 @@ const IDEIAS = [
     num: 3,
     titulo: 'Tab Feedback de treinos',
     desc: 'Nova tab com dropdown para escolher entre treinos REALIZADOS (Intervals.icu) e treinos GERADOS pela app, ambos com perguntas de escolha múltipla próprias. Alerta visual para pendentes por responder.',
-    estado: 'progresso',
+    estado: 'feito',
+    versao: 'v87',
     notas: [
       'PERGUNTAS CONFIRMADAS — REALIZADOS: sensação geral (fácil/equilibrado/difícil), cumpriu a estrutura (sim/parcial/não), como ficaste depois (recuperado/cansado/esgotado), duração adequada (curto/bem/longo), momento mais difícil (texto livre opcional)',
       'PERGUNTAS CONFIRMADAS — GERADOS: estrutura interessante/variada (sim/neutro/monótono), intensidade adequada (sim/fácil/intenso), usarias este treino (sim/talvez/não), combinação de zonas coerente (sim/estranha/não percebi), explicação do treinador fez sentido (sim/confusa/não li)',
@@ -2861,9 +2889,13 @@ const IDEIAS = [
   },
   {
     num: 19,
-    titulo: 'Análise de pontos fracos recorrentes',
-    desc: 'Com base no feedback acumulado (ideia #3), a IA identifica padrões negativos repetidos — ex: "nos últimos 2 meses, os treinos de threshold são sempre avaliados como esgotado depois". Sugere ajuste de intensidade ou volume.',
-    estado: 'pendente'
+    titulo: 'Feedback influencia geração de treinos',
+    desc: 'Os feedbacks acumulados (ideia #3) passam ao prompt da IA como contexto para a geração de treinos. A IA usa o feedback com inteligência: "treino difícil" num dia de alta intensidade planeada é normal e não ajusta nada; "treino difícil" repetido 3 vezes seguidas em intensidade moderada é sinal real e reduz carga; "esgotado depois" com TSB positivo pode ser factor externo (sono, stress) — a IA nota mas não reduz treino. O feedback complementa os dados fisiológicos do Intervals.icu mas nunca os substitui — tem peso menor na decisão.',
+    estado: 'pendente',
+    notas: [
+      'Atenção: "Mas depois existe a probabilidade de ao dizer que o treino foi difícil.. vai a seguir fazer um treino soft?" — a IA não deve reagir a feedbacks isolados, só a padrões repetidos.',
+      'O feedback nunca substitui CTL/ATL/TSB — é contexto complementar com peso menor.',
+    ]
   },
   {
     num: 20,

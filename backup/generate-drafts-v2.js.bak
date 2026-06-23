@@ -1,0 +1,33 @@
+export const config = { api: { bodyParser: true } };
+
+import {
+  sanitize, buildIntervals, toFrontend, getFallbackTreino
+} from './workout-engine-v2.js';
+
+// Endpoint leve e instantâneo (SEM chamada a IA) — gera rascunhos locais com
+// valores estimados (TSS, duração, %FTP) usando as mesmas fórmulas fixas do
+// getFallbackTreino. Usado para popular os 8 tipos não-recomendados como
+// "rascunho" na tab Treinos (v2), evitando 8 chamadas desnecessárias à IA.
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
+
+  const { athleteData, duration = 60, tipos = [] } = req.body || {};
+  const ftp = athleteData?.ftp;
+
+  if (!ftp || ftp < 100 || ftp > 500) return res.status(400).json({ error: 'FTP inválido.' });
+  if (!Array.isArray(tipos) || tipos.length === 0) return res.status(400).json({ error: 'Lista de tipos vazia.' });
+
+  const drafts = tipos.map((tipo, i) => {
+    const w         = sanitize(getFallbackTreino(tipo, duration), duration);
+    const intervals = buildIntervals(w, ftp);
+    const rec        = toFrontend(w, intervals, ftp, i, '');
+    rec.isDraft      = true; // marca explícita: valores estimados, ainda não gerados pela IA
+    return rec;
+  });
+
+  return res.status(200).json({ drafts });
+}

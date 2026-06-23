@@ -681,6 +681,8 @@ export function toFrontend(workout, intervals, ftp, index, justificacao = '') {
     description:      buildDescription(workout, intervals),
     justificacao,
     explicacao_blocos: workout.explicacao_blocos || '',
+    contexto_hoje:    workout.contexto_hoje || '',
+    motivacao:        workout.motivacao || '',
     duration:         total,
     power:            avgPow,
     tss,
