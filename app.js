@@ -389,24 +389,119 @@ function updateHistoryUI() {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
     return;
   }
-  tbody.innerHTML = list.slice(0,10).map(w => `
-    <tr>
+  const corrections = appState.hrCorrections || {};
+  tbody.innerHTML = list.slice(0,10).map(w => {
+    const corr    = corrections[w.id] || {};
+    const avgHr   = corr.avgHr ?? w.average_heartrate;
+    const maxHr   = corr.maxHr ?? w.max_heartrate;
+    const hasCorr = !!(corr.avgHr || corr.maxHr);
+    const rowBg   = hasCorr ? 'background:rgba(245,158,11,0.06);' : '';
+    return `<tr style="${rowBg}">
       <td>${formatDate(w.start_date_local)}</td>
       <td>${w.name || 'Treino'}</td>
       <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
       <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
       <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
       <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
-      <td>${hrReadOnlyCell(w.average_heartrate)}</td>
-      <td>${hrReadOnlyCell(w.max_heartrate)}</td>
-    </tr>`).join('');
+      <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
+      <td>${hrEditCell(w.id, 'maxHr', maxHr, !!corr.maxHr)}</td>
+    </tr>`;
+  }).join('');
 }
 
-function hrReadOnlyCell(value) {
-  return value ? Math.round(value) : '—';
+function hrEditCell(activityId, field, value, isCorrected) {
+  const display = value ? Math.round(value) : '—';
+  const color   = isCorrected ? 'color:var(--orange);font-weight:600' : '';
+  const title   = isCorrected ? 'Valor corrigido manualmente — clica para editar' : 'Clica para corrigir o RC';
+  return `<span
+    style="cursor:pointer;${color};border-bottom:1px dashed var(--border2)"
+    title="${title}"
+    onclick="editHrCell(this, '${activityId}', '${field}', ${value || 0})"
+  >${display}${isCorrected ? ' ✏️' : ''}</span>`;
 }
 
-// ── Análise UI ────────────────────────────────────────────────────────────────
+// ── HR Corrections ────────────────────────────────────────────────────────────
+function getWorkoutsWithCorrections() {
+  const corrections = appState.hrCorrections || {};
+  return (appState.workouts || []).slice(0, 14).map(w => {
+    const corr = corrections[w.id];
+    if (!corr) return w;
+    return {
+      ...w,
+      average_heartrate: corr.avgHr ?? w.average_heartrate,
+      max_heartrate:     corr.maxHr ?? w.max_heartrate,
+      _hr_corrected:     true
+    };
+  });
+}
+
+async function loadHrCorrections() {
+  try {
+    const res  = await fetch(`${API_BASE}/hr-correction`);
+    const data = await res.json();
+    appState.hrCorrections = data.corrections || {};
+    updateHistoryUI();
+  } catch (err) {
+    console.warn('Erro ao carregar correcções RC:', err.message);
+  }
+}
+
+async function editHrCell(el, activityId, field, currentValue) {
+  const label = field === 'avgHr' ? 'RC Médio (bpm)' : 'RC Máximo (bpm)';
+  const novo  = prompt(`Corrigir ${label} para a actividade:\n(deixa vazio para apagar a correcção)`, currentValue || '');
+  if (novo === null) return; // cancelou
+
+  const val = parseInt(novo.trim());
+  const corrections = appState.hrCorrections || {};
+  const corrActual  = corrections[activityId] || {};
+
+  if (!novo.trim()) {
+    // Apagar este campo da correcção
+    delete corrActual[field];
+    if (!Object.keys(corrActual).length) {
+      // Sem mais campos — apagar entrada do Redis
+      await fetch(`${API_BASE}/hr-correction`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId })
+      });
+      delete corrections[activityId];
+    } else {
+      // Actualizar só este campo
+      await fetch(`${API_BASE}/hr-correction`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId, ...corrActual })
+      });
+      corrections[activityId] = corrActual;
+    }
+    appState.hrCorrections = corrections;
+    updateHistoryUI();
+    showAlert('✅ Correcção de RC removida.', 'success');
+    return;
+  }
+
+  if (isNaN(val) || val < 30 || val > 250) {
+    showAlert('⚠️ Valor inválido. Introduz um RC entre 30 e 250 bpm.', 'error');
+    return;
+  }
+
+  const payload = { activityId, ...corrActual, [field]: val };
+  try {
+    const res = await fetch(`${API_BASE}/hr-correction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('Erro ao guardar');
+    corrections[activityId] = { ...corrActual, [field]: val };
+    appState.hrCorrections  = corrections;
+    updateHistoryUI();
+    showAlert(`✅ ${label} corrigido para ${val} bpm.`, 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao guardar correcção: ' + err.message, 'error');
+  }
+}
 function updateAnaliseUI() {
   const analise = appState.analise;
   const box     = document.getElementById('analise-box');
@@ -453,30 +548,6 @@ function buildIntervalBars(rec, height = 26) {
   return `<div style="display:flex;gap:1.5px;height:${height}px;align-items:flex-end;width:100%">${bars}</div>`;
 }
 
-function updateRecommendationsUI() {
-  const grid = document.getElementById('recommendations-grid');
-  const dest = document.getElementById('rec-destacado');
-  const recs  = appState.recommendations || [];
-
-  if (!recs.length) {
-    dest.innerHTML = `<div class="rec-empty"><div style="font-size:32px;margin-bottom:10px">🚴</div><div style="font-size:12px;color:var(--muted)">Clica em "Analisar" para ver o treino recomendado</div></div>`;
-    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🤖</div><p>Escolhe a duração e clica em "Treinos"</p></div>`;
-    return;
-  }
-
-  const icons = {
-    recovery:'🔄', endurance:'📊', tempo:'🎵',
-    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
-    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
-  };
-
-  // Coluna direita — treino recomendado
-  const recItem = recs.find(r => r.isRecomendado) || recs[0];
-  dest.innerHTML = buildRecCard(recItem, icons);
-
-  // Coluna central — todos os 9 treinos como lista
-  grid.innerHTML = recs.map(rec => buildWkCard(rec, icons)).join('');
-}
 
 function buildRecCard(rec, icons) {
   const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
@@ -557,116 +628,6 @@ function toggleWkDetail(id) {
 }
 
 // ── Análise + Recomendações ───────────────────────────────────────────────────
-async function analyzeAndRecommend() {
-  const ftp = getActiveFtp();
-  if (!ftp) {
-    showAlert('⚠️ Introduz o teu FTP antes de analisar.');
-    document.getElementById('ftp-input').focus();
-    return;
-  }
-  const btn      = document.getElementById('btn-analyze');
-  const duration = parseInt(document.getElementById('duration-select').value);
-  btn.disabled   = true;
-
-  // Funções de progresso
-  const progressBar   = document.getElementById('ai-progress-bar');
-  const progressLabel = document.getElementById('ai-progress-label');
-  const progressStep  = document.getElementById('ai-progress-step');
-  const progressFill  = document.getElementById('ai-progress-fill');
-  const grid          = document.getElementById('recommendations-grid');
-
-  function setProgress(step, total, label) {
-    if (!progressBar) return;
-    progressBar.style.display = '';
-    progressLabel.textContent = label;
-    progressStep.textContent  = `${step} / ${total}`;
-    progressFill.style.width  = `${Math.round((step / total) * 100)}%`;
-  }
-
-  function clearProgress() {
-    if (!progressBar) return;
-    progressBar.style.display = 'none';
-    progressFill.style.width  = '0%';
-  }
-
-  // Colocar cards existentes a baixa opacidade em vez de overlay
-  if (grid && grid.children.length > 0) {
-    grid.style.opacity = '0.25';
-    grid.style.pointerEvents = 'none';
-  }
-
-  try {
-    setProgress(0, 3, 'A sincronizar com Intervals.icu...');
-    await fetchIntervalsData();
-
-    setProgress(1, 3, 'A gerar Recovery, Endurance, Tempo...');
-    // Simular progresso durante a chamada à API (a API faz as 3 fases internamente)
-    const progressInterval = setInterval(() => {
-      const cur = parseFloat(progressFill.style.width) || 33;
-      if (cur < 90) {
-        const step = cur < 66 ? 2 : 66 < cur ? 1 : 2;
-        progressFill.style.width = Math.min(cur + step, 90) + '%';
-        if (cur >= 33 && cur < 66) {
-          progressLabel.textContent = 'A gerar Sweet Spot, Threshold, Over-Under...';
-          progressStep.textContent  = '2 / 3';
-        } else if (cur >= 66) {
-          progressLabel.textContent = 'A gerar VO2 Max, Anaerobic, Sprint...';
-          progressStep.textContent  = '3 / 3';
-        }
-      }
-    }, 800);
-
-    const res  = await fetch(`${API_BASE}/generate-recommendations`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        athleteData:    { ...(appState.athleteData||{}), ftp },
-        recentWorkouts: (appState.workouts||[]).slice(0,14),
-        duration,
-        model:         selectedModel,
-        provider:      selectedProvider,
-        wellnessData:  appState.wellnessData || null
-      })
-    });
-
-    clearInterval(progressInterval);
-    setProgress(3, 3, 'A processar resultados...');
-    progressFill.style.width = '100%';
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao gerar recomendações');
-    if (!data.recommendations?.length) throw new Error('Nenhuma recomendação recebida');
-
-    appState.recommendations = data.recommendations;
-    appState.analise         = data.analise || null;
-    appState.lastAnalysis    = new Date().toISOString();
-
-    saveState();
-    await incrementApiCounter(selectedModel);
-    if (data.analise) {
-      saveAnalysisToHistory(data.analise, appState.athleteData, selectedModel);
-    }
-    updateAnaliseUI();
-    updateRecommendationsUI();
-    updateLastSyncUI();
-
-    if (data.debug?.fallback) {
-      showAlert('⚠️ Alguns treinos foram gerados pelo fallback — IA indisponível.', 'error');
-    } else {
-      showAlert(`✅ ${data.recommendations.length} treinos gerados com sucesso!`, 'success');
-    }
-  } catch(err) {
-    console.error('analyzeAndRecommend:', err);
-    showAlert('Erro: ' + err.message);
-  } finally {
-    clearProgress();
-    if (grid) {
-      grid.style.opacity = '';
-      grid.style.pointerEvents = '';
-    }
-    btn.disabled = false;
-  }
-}
 
 // ── Upload MyWhoosh ───────────────────────────────────────────────────────────
 async function uploadToMyWhoosh(workoutId) {
@@ -799,6 +760,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Sincronizar dados em background
   try { await fetchIntervalsData(); } catch(e) {}
+
+  // Carregar correcções de RC
+  loadHrCorrections();
 
   checkAutoAnalysis();
 });
@@ -1977,7 +1941,7 @@ async function generatePlan7() {
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
         athleteData:    {...(appState.athleteData||{}), ftp},
-        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        recentWorkouts: getWorkoutsWithCorrections(),
         duration:       dur,
         model:          selectedModel,
         provider:       selectedProvider
@@ -2405,7 +2369,7 @@ async function analyzeAndRecommendV2() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           athleteData:    { ...(appState.athleteData||{}), ftp },
-          recentWorkouts: (appState.workouts||[]).slice(0,14),
+          recentWorkouts: getWorkoutsWithCorrections(),
           duration,
           model:         selectedModel,
           provider:      selectedProvider,
@@ -2473,7 +2437,7 @@ async function criarTreinoV2(tipo, btnEl) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         athleteData:    { ...(appState.athleteData||{}), ftp },
-        recentWorkouts: (appState.workouts||[]).slice(0,14),
+        recentWorkouts: getWorkoutsWithCorrections(),
         duration,
         model:         selectedModel,
         provider:      selectedProvider,
@@ -2785,7 +2749,8 @@ const IDEIAS = [
     num: 1,
     titulo: 'Consolidar motor v2 no principal',
     desc: 'Quando os 9 tipos da tab Treinos (v2) estiverem validados como cativantes, migrar workout-engine-v2.js para substituir o workout-engine.js principal e eliminar a duplicação (2 motores, 2 endpoints).',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v94',
   },
   {
     num: 2,
