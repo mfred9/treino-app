@@ -447,19 +447,49 @@ async function loadHrCorrections() {
 }
 
 async function editHrCell(el, activityId, field, currentValue) {
-  const label = field === 'avgHr' ? 'RC Médio (bpm)' : 'RC Máximo (bpm)';
-  const novo  = prompt(`Corrigir ${label} para a actividade:\n(deixa vazio para apagar a correcção)`, currentValue || '');
-  if (novo === null) return; // cancelou
+  // Se já está em edição, ignorar
+  if (el.querySelector('input')) return;
 
-  const val = parseInt(novo.trim());
+  const corrections = appState.hrCorrections || {};
+  const corrActual  = corrections[activityId] || {};
+  const isCorrected = !!(field === 'avgHr' ? corrActual.avgHr : corrActual.maxHr);
+  const label       = field === 'avgHr' ? 'RC Médio' : 'RC Máximo';
+
+  // Substituir conteúdo da célula por input inline
+  const prevHTML = el.innerHTML;
+  el.innerHTML = `
+    <span style="display:inline-flex;align-items:center;gap:4px">
+      <input id="hr-edit-input"
+        type="number" min="30" max="250"
+        value="${currentValue || ''}"
+        placeholder="bpm"
+        style="width:52px;padding:2px 4px;font-size:12px;border:1px solid var(--orange);border-radius:4px;background:var(--paper2);color:var(--ink);font-family:'JetBrains Mono',monospace;-moz-appearance:textfield"
+      >
+      <button onclick="confirmHrEdit(event,'${activityId}','${field}','${label}')" style="background:var(--orange);border:none;border-radius:4px;color:#fff;padding:2px 6px;cursor:pointer;font-size:11px;font-weight:600">✓</button>
+      <button onclick="cancelHrEdit(event,this,'${activityId}','${field}')" style="background:var(--paper3);border:1px solid var(--border);border-radius:4px;color:var(--muted);padding:2px 6px;cursor:pointer;font-size:11px">${isCorrected ? '🗑' : '✗'}</button>
+    </span>`;
+
+  // Focar e seleccionar
+  const input = document.getElementById('hr-edit-input');
+  if (input) { input.focus(); input.select(); }
+
+  // Guardar o html anterior como atributo para cancelar
+  el.dataset.prevHtml = prevHTML;
+}
+
+async function confirmHrEdit(e, activityId, field, label) {
+  e.stopPropagation();
+  const input = document.getElementById('hr-edit-input');
+  if (!input) return;
+  const val = input.value.trim();
+
   const corrections = appState.hrCorrections || {};
   const corrActual  = corrections[activityId] || {};
 
-  if (!novo.trim()) {
-    // Apagar este campo da correcção
+  // Vazio = apagar correcção deste campo
+  if (!val) {
     delete corrActual[field];
-    if (!Object.keys(corrActual).length) {
-      // Sem mais campos — apagar entrada do Redis
+    if (!Object.keys(corrActual).filter(k => k !== 'activityId' && k !== 'savedAt').length) {
       await fetch(`${API_BASE}/hr-correction`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
@@ -467,7 +497,6 @@ async function editHrCell(el, activityId, field, currentValue) {
       });
       delete corrections[activityId];
     } else {
-      // Actualizar só este campo
       await fetch(`${API_BASE}/hr-correction`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -481,12 +510,13 @@ async function editHrCell(el, activityId, field, currentValue) {
     return;
   }
 
-  if (isNaN(val) || val < 30 || val > 250) {
+  const num = parseInt(val);
+  if (isNaN(num) || num < 30 || num > 250) {
     showAlert('⚠️ Valor inválido. Introduz um RC entre 30 e 250 bpm.', 'error');
     return;
   }
 
-  const payload = { activityId, ...corrActual, [field]: val };
+  const payload = { activityId, ...corrActual, [field]: num };
   try {
     const res = await fetch(`${API_BASE}/hr-correction`, {
       method: 'POST',
@@ -494,12 +524,53 @@ async function editHrCell(el, activityId, field, currentValue) {
       body: JSON.stringify(payload)
     });
     if (!res.ok) throw new Error('Erro ao guardar');
-    corrections[activityId] = { ...corrActual, [field]: val };
+    corrections[activityId] = { ...corrActual, [field]: num };
     appState.hrCorrections  = corrections;
     updateHistoryUI();
-    showAlert(`✅ ${label} corrigido para ${val} bpm.`, 'success');
+    showAlert(`✅ ${label} corrigido para ${num} bpm.`, 'success');
   } catch (err) {
     showAlert('❌ Erro ao guardar correcção: ' + err.message, 'error');
+  }
+}
+
+async function cancelHrEdit(e, btn, activityId, field) {
+  e.stopPropagation();
+  const cell = btn.closest('td span') || btn.closest('span');
+  const td   = btn.closest('td');
+
+  // Se é lixo (apagar correcção existente)
+  if (btn.textContent === '🗑') {
+    const corrections = appState.hrCorrections || {};
+    const corrActual  = corrections[activityId] || {};
+    delete corrActual[field];
+    if (!Object.keys(corrActual).filter(k => k !== 'activityId' && k !== 'savedAt').length) {
+      await fetch(`${API_BASE}/hr-correction`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId })
+      });
+      delete corrections[activityId];
+    } else {
+      await fetch(`${API_BASE}/hr-correction`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId, ...corrActual })
+      });
+      corrections[activityId] = corrActual;
+    }
+    appState.hrCorrections = corrections;
+    updateHistoryUI();
+    showAlert('✅ Correcção de RC removida.', 'success');
+    return;
+  }
+
+  // Cancelar — restaurar HTML anterior
+  if (td) {
+    const spanEl = td.querySelector('span[data-prev-html]');
+    if (spanEl && spanEl.dataset.prevHtml) spanEl.innerHTML = spanEl.dataset.prevHtml;
+    else updateHistoryUI();
+  } else {
+    updateHistoryUI();
   }
 }
 function updateAnaliseUI() {
