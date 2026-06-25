@@ -2813,6 +2813,191 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ── TAB RECEITAS ─────────────────────────────────────────────────────────────
+
+const CATEGORIAS_CORES = {
+  'pré-treino':      { bg: 'rgba(59,130,246,0.1)',  color: '#3b82f6' },
+  'pós-treino':      { bg: 'rgba(16,185,129,0.1)',  color: '#10b981' },
+  'pequeno-almoço':  { bg: 'rgba(251,191,36,0.1)',  color: '#fbbf24' },
+  'refeição normal': { bg: 'rgba(148,163,184,0.1)', color: '#94a3b8' },
+};
+
+let receitasFiltroActivo = 'todas';
+
+async function carregarReceitas() {
+  try {
+    const res  = await fetch(`${API_BASE}/receitas`);
+    const data = await res.json();
+    appState.receitas = data.receitas || [];
+    renderReceitas();
+  } catch (err) {
+    console.warn('Erro ao carregar receitas:', err.message);
+  }
+}
+
+function renderReceitas() {
+  const list    = document.getElementById('receitas-list');
+  if (!list) return;
+  const receitas = (appState.receitas || []).filter(r =>
+    receitasFiltroActivo === 'todas' || r.categoria === receitasFiltroActivo
+  );
+  if (!receitas.length) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">🍽️</div><p>${receitasFiltroActivo === 'todas' ? 'Sem receitas ainda — adiciona a primeira!' : 'Sem receitas nesta categoria.'}</p></div>`;
+    return;
+  }
+  list.innerHTML = receitas.map(r => {
+    const cor = CATEGORIAS_CORES[r.categoria] || CATEGORIAS_CORES['refeição normal'];
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;overflow:hidden">
+      <div onclick="toggleReceita('${r.id}')" style="padding:14px 16px;display:flex;align-items:center;gap:12px;cursor:pointer">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.titulo}</div>
+          <div style="margin-top:4px">
+            <span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:${cor.bg};color:${cor.color};text-transform:uppercase;letter-spacing:0.4px">${r.categoria}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+          <button onclick="event.stopPropagation();editarReceita('${r.id}')" style="background:var(--paper3);border:1px solid var(--border);border-radius:6px;color:var(--muted);padding:4px 8px;font-size:11px;cursor:pointer">✏️</button>
+          <button onclick="event.stopPropagation();apagarReceita('${r.id}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:4px 8px;font-size:11px;cursor:pointer">🗑</button>
+          <div id="receita-chevron-${r.id}" style="color:var(--muted);font-size:12px;transition:transform 0.2s">▼</div>
+        </div>
+      </div>
+      <div id="receita-detail-${r.id}" style="display:none;padding:0 16px 14px 16px;border-top:1px solid var(--border)">
+        ${r.ingredientes ? `<div style="margin-top:12px"><div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Ingredientes</div><div style="font-size:13px;color:var(--ink);line-height:1.7;white-space:pre-line">${r.ingredientes}</div></div>` : ''}
+        ${r.modoPreparacao ? `<div style="margin-top:12px"><div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Modo de preparação</div><div style="font-size:13px;color:var(--ink);line-height:1.7;white-space:pre-line">${r.modoPreparacao}</div></div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleReceita(id) {
+  const detail  = document.getElementById(`receita-detail-${id}`);
+  const chevron = document.getElementById(`receita-chevron-${id}`);
+  if (!detail) return;
+  const aberto = detail.style.display !== 'none';
+  detail.style.display = aberto ? 'none' : 'block';
+  if (chevron) chevron.style.transform = aberto ? '' : 'rotate(180deg)';
+}
+
+function filtrarReceitas(categoria) {
+  receitasFiltroActivo = categoria;
+  document.querySelectorAll('.receita-filtro').forEach(btn => {
+    btn.classList.toggle('active', btn.textContent.toLowerCase().includes(categoria === 'todas' ? 'todas' : categoria));
+  });
+  renderReceitas();
+}
+
+function abrirFormReceita() {
+  document.getElementById('receita-edit-id').value = '';
+  document.getElementById('receita-titulo').value = '';
+  document.getElementById('receita-categoria').value = 'refeição normal';
+  document.getElementById('receita-ingredientes').value = '';
+  document.getElementById('receita-modo').value = '';
+  document.getElementById('receita-form-titulo-label').textContent = 'Nova receita';
+  document.getElementById('receita-form-container').style.display = 'block';
+  document.getElementById('receita-titulo').focus();
+}
+
+function fecharFormReceita() {
+  document.getElementById('receita-form-container').style.display = 'none';
+}
+
+function editarReceita(id) {
+  const r = (appState.receitas || []).find(r => r.id === id);
+  if (!r) return;
+  document.getElementById('receita-edit-id').value    = r.id;
+  document.getElementById('receita-titulo').value     = r.titulo;
+  document.getElementById('receita-categoria').value  = r.categoria;
+  document.getElementById('receita-ingredientes').value = r.ingredientes || '';
+  document.getElementById('receita-modo').value       = r.modoPreparacao || '';
+  document.getElementById('receita-form-titulo-label').textContent = 'Editar receita';
+  document.getElementById('receita-form-container').style.display = 'block';
+  document.getElementById('receita-titulo').focus();
+}
+
+async function guardarReceita() {
+  const id             = document.getElementById('receita-edit-id').value;
+  const titulo         = document.getElementById('receita-titulo').value.trim();
+  const categoria      = document.getElementById('receita-categoria').value;
+  const ingredientes   = document.getElementById('receita-ingredientes').value.trim();
+  const modoPreparacao = document.getElementById('receita-modo').value.trim();
+
+  if (!titulo) { showAlert('⚠️ O título é obrigatório.', 'error'); return; }
+
+  try {
+    const res = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id || undefined, titulo, categoria, ingredientes, modoPreparacao })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro ao guardar');
+    fecharFormReceita();
+    await carregarReceitas();
+    showAlert(`✅ Receita "${titulo}" guardada!`, 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao guardar receita: ' + err.message, 'error');
+  }
+}
+
+async function apagarReceita(id) {
+  const r = (appState.receitas || []).find(r => r.id === id);
+  if (!r) return;
+  if (!confirm(`Apagar a receita "${r.titulo}"?`)) return;
+  try {
+    await fetch(`${API_BASE}/receitas`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    await carregarReceitas();
+    showAlert('✅ Receita apagada.', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao apagar: ' + err.message, 'error');
+  }
+}
+
+async function sugerirReceitaIA() {
+  const btn = document.getElementById('btn-sugerir-receita');
+  btn.disabled = true; btn.textContent = '⏳ A gerar...';
+
+  const ftp       = getActiveFtp() || 240;
+  const treinos   = appState.workouts || [];
+  const treino    = treinos[0];
+  const tss       = treino ? Math.round(treino.icu_training_load || 0) : 0;
+  const tipo      = treino ? (treino.name || treino.type || 'Treino') : 'Treino genérico';
+  const duracao   = treino ? Math.round((treino.moving_time || 0) / 60) : 60;
+  const categoria = tss > 80 ? 'pós-treino' : tss > 40 ? 'pré-treino' : 'refeição normal';
+
+  try {
+    const { model, provider } = getAiConfig();
+    const res  = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        modo: 'sugerir',
+        ftp, tss, tipo, duracao, categoria,
+        model, provider
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro na IA');
+
+    const r = data.receita;
+    document.getElementById('receita-titulo').value       = r.titulo || '';
+    document.getElementById('receita-categoria').value    = r.categoria || categoria;
+    document.getElementById('receita-ingredientes').value = r.ingredientes || '';
+    document.getElementById('receita-modo').value         = r.modoPreparacao || '';
+    document.getElementById('receita-edit-id').value      = '';
+    document.getElementById('receita-form-titulo-label').textContent = '✨ Receita sugerida pela IA';
+    document.getElementById('receita-form-container').style.display = 'block';
+    showAlert('✅ Receita gerada! Revê e guarda.', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao gerar receita: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = '✨ Sugerir';
+  }
+}
+
 // ── TAB IDEIAS — backlog de melhorias futuras, numeradas e com estado ──────
 // ═══════════════════════════════════════════════════════════════════════════
 const IDEIAS = [
@@ -2848,7 +3033,8 @@ const IDEIAS = [
     num: 4,
     titulo: 'Guardar correcções de RC manualmente (Redis)',
     desc: 'Visto que o Intervals.icu não aceita override de average_heartrate/max_heartrate via API, guardar a correcção do Fred no nosso próprio Redis (por activityId) e usar esse valor corrigido nos prompts da IA, sem tentar alterar o Intervals.icu.',
-    estado: 'pendente',
+    estado: 'feito',
+    versao: 'v96',
     notas: [
       'LIMITES CONFIRMADOS (pesquisa Jun/2026): plano gratuito Upstash = 256MB armazenamento + 500.000 comandos/mês. Não há limite de "dias" — depende só do espaço usado. Uma correcção simples {activityId, field, value} ocupa bytes, por isso o 256MB chega para milhares de registos sem problema.',
       'RISCO DE COERÊNCIA (identificado pelo Fred): nunca dizer ao prompt um período fixo (ex: "últimos 30 dias") que não corresponda à garantia real dos dados guardados — gera falsas conclusões da IA. Solução: o prompt deve sempre indicar a janela REAL existente (ex: "9 correcções guardadas, a mais antiga de 12/06/2026"), nunca um número assumido.',
@@ -2859,7 +3045,8 @@ const IDEIAS = [
     num: 5,
     titulo: 'Destacar visualmente treinos com RC corrigido',
     desc: 'Na tabela "Últimos Treinos", a linha completa de um treino que tenha uma correcção de RC Médio/Máximo guardada (ver ideia #4) deve ficar com uma cor de fundo diferente, para ser imediatamente visível quais os dados que estão a ser usados nos prompts da IA são valores corrigidos manualmente em vez dos originais do Intervals.icu.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v96',
   },
   {
     num: 6,
@@ -3014,8 +3201,9 @@ function renderIdeias() {
 const _origSwitchTabIdeias = switchTab;
 switchTab = function(tab) {
   _origSwitchTabIdeias(tab);
-  if (tab === 'ideias') renderIdeias();
+  if (tab === 'ideias')   renderIdeias();
   if (tab === 'feedback') carregarFeedback();
+  if (tab === 'receitas') carregarReceitas();
 };
 
 // ═══════════════════════════════════════════════════════════════════════════

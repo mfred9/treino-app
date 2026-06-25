@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v96 - Dashboard Inteligente</title>
+<title>Treino App v97 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -718,6 +718,17 @@ canvas.feat-chart { width: 100% !important; }
 .tsb-day-val.neutral  { color: var(--muted2); }
 .tsb-day-val.negative { color: var(--red); }
 
+.receita-filtro {
+  background: var(--paper2); border: 1px solid var(--border2);
+  border-radius: 20px; color: var(--muted);
+  padding: 5px 14px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; transition: all 0.15s;
+}
+.receita-filtro.active, .receita-filtro:hover {
+  background: var(--orange-dim); border-color: var(--orange-brd);
+  color: var(--orange);
+}
+
 footer {
   text-align: center; padding: 1.5rem 1rem;
   border-top: 0.5px solid var(--border);
@@ -832,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v96</div>
+      <div class="header-title">TREINO <em>APP</em> v97</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -903,6 +914,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
+  <button class="tab-btn" onclick="switchTab('receitas')">🍽️ Receitas</button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -1331,6 +1343,71 @@ footer {
   </div> <!-- /tab-feedback -->
 
   <!-- ══ TAB: IDEIAS (backlog de melhorias futuras) ══ -->
+  <div id="tab-receitas" class="tab-panel">
+    <div style="max-width:700px;margin:0 auto;padding:16px 0">
+
+      <!-- Cabeçalho -->
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+        <div class="section-label">🍽️ As minhas receitas</div>
+        <button onclick="abrirFormReceita()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">+ Nova receita</button>
+      </div>
+
+      <!-- Sugestão IA -->
+      <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:14px 16px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div style="font-size:13px;color:var(--muted);line-height:1.5">
+          <span style="color:var(--ink);font-weight:600">🤖 Sugestão IA</span> — gera uma receita adaptada ao treino do dia com base no TSS e intensidade.
+        </div>
+        <button onclick="sugerirReceitaIA()" id="btn-sugerir-receita" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">✨ Sugerir</button>
+      </div>
+
+      <!-- Filtro por categoria -->
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px" id="receitas-filtros">
+        <button class="receita-filtro active" onclick="filtrarReceitas('todas')">Todas</button>
+        <button class="receita-filtro" onclick="filtrarReceitas('pré-treino')">Pré-treino</button>
+        <button class="receita-filtro" onclick="filtrarReceitas('pós-treino')">Pós-treino</button>
+        <button class="receita-filtro" onclick="filtrarReceitas('pequeno-almoço')">Pequeno-almoço</button>
+        <button class="receita-filtro" onclick="filtrarReceitas('refeição normal')">Refeição</button>
+      </div>
+
+      <!-- Formulário (oculto por defeito) -->
+      <div id="receita-form-container" style="display:none;background:var(--paper2);border:1px solid var(--orange-brd);border-radius:12px;padding:16px;margin-bottom:20px">
+        <div style="font-size:14px;font-weight:600;margin-bottom:14px" id="receita-form-titulo-label">Nova receita</div>
+        <input type="hidden" id="receita-edit-id">
+        <div style="margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Título</div>
+          <input id="receita-titulo" type="text" placeholder="Ex: Papas de aveia pré-treino" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:14px;color:var(--ink);font-family:inherit">
+        </div>
+        <div style="margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Categoria</div>
+          <select id="receita-categoria" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:14px;color:var(--ink);font-family:inherit">
+            <option value="pré-treino">Pré-treino</option>
+            <option value="pós-treino">Pós-treino</option>
+            <option value="pequeno-almoço">Pequeno-almoço</option>
+            <option value="refeição normal" selected>Refeição normal</option>
+          </select>
+        </div>
+        <div style="margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Ingredientes</div>
+          <textarea id="receita-ingredientes" rows="4" placeholder="Ex:&#10;- 80g aveia&#10;- 200ml leite&#10;- 1 banana" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit;resize:vertical"></textarea>
+        </div>
+        <div style="margin-bottom:16px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Modo de preparação</div>
+          <textarea id="receita-modo" rows="4" placeholder="Ex:&#10;1. Cozer a aveia com o leite...&#10;2. Adicionar a banana..." style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit;resize:vertical"></textarea>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button onclick="guardarReceita()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">💾 Guardar</button>
+          <button onclick="fecharFormReceita()" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;color:var(--muted);padding:10px 16px;font-size:14px;cursor:pointer;font-family:inherit">Cancelar</button>
+        </div>
+      </div>
+
+      <!-- Lista de receitas -->
+      <div id="receitas-list">
+        <div class="empty-state"><div class="empty-icon">🍽️</div><p>Sem receitas ainda — adiciona a primeira!</p></div>
+      </div>
+
+    </div>
+  </div> <!-- /tab-receitas -->
+
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
 
@@ -1358,11 +1435,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v96 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v97 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v96"></script>
+<script src="app.js?v97"></script>
 </body>
 </html>
