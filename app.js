@@ -712,10 +712,10 @@ async function uploadToMyWhoosh(workoutId) {
   status.className = 'upload-status';
 
   try {
-    const res  = await fetch(`${API_BASE}/mywhoosh-upload`, {
+    const res  = await fetch(`${API_BASE}/mywhoosh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret, workout, ftp: getActiveFtp()||200 })
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'upload', workout, ftp: getActiveFtp()||200 })
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
@@ -850,10 +850,10 @@ async function loadMyWhooshWorkouts() {
   tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar treinos do MyWhoosh...</td></tr>';
 
   try {
-    const res  = await fetch(`${API_BASE}/mywhoosh-workouts`, {
+    const res  = await fetch(`${API_BASE}/mywhoosh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret })
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'list' })
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
@@ -926,11 +926,12 @@ async function executeDelete(idx) {
   }
 
   try {
-    const res  = await fetch(`${API_BASE}/mywhoosh-delete`, {
+    const res  = await fetch(`${API_BASE}/mywhoosh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         secret:    CONFIG.uploadSecret,
+        action:    'delete',
         workoutId: workout.id || workout.fileName,
         whooshId:  myWhooshState.whooshId
       })
@@ -2133,11 +2134,12 @@ async function uploadPlan7ToMyWhoosh() {
   for (const day of treinos) {
     btn.textContent = `📤 A enviar ${day.dia}/7...`;
     try {
-      const res = await fetch(`${API_BASE}/mywhoosh-upload`, {
+      const res = await fetch(`${API_BASE}/mywhoosh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           secret:      CONFIG.uploadSecret,
+          action:      'upload',
           zwoContent:  day.zwoContent,
           workoutName: day.zwoName.replace('.zwo',''),
           ftp:         getActiveFtp() || 200
@@ -2667,10 +2669,10 @@ async function uploadToMyWhooshV2(workoutId) {
   if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
 
   try {
-    const res  = await fetch(`${API_BASE}/mywhoosh-upload`, {
+    const res  = await fetch(`${API_BASE}/mywhoosh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret, workout, ftp: getActiveFtp()||200 })
+      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'upload', workout, ftp: getActiveFtp()||200 })
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
