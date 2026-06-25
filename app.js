@@ -2971,7 +2971,8 @@ async function sugerirReceitaIA() {
   const categoria = tss > 80 ? 'pós-treino' : tss > 40 ? 'pré-treino' : 'refeição normal';
 
   try {
-    const { model, provider } = getAiConfig();
+    const model    = selectedModel;
+    const provider = selectedProvider;
     const res  = await fetch(`${API_BASE}/receitas`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
