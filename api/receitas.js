@@ -42,11 +42,41 @@ export default async function handler(req, res) {
 
   // ── POST — criar/actualizar receita ou sugerir via IA ──────────────────────
   if (req.method === 'POST') {
-    const { id, titulo, ingredientes, modoPreparacao, categoria, modo, ftp, tss, tipo, duracao, model, provider } = req.body || {};
+    const { id, titulo, ingredientes, modoPreparacao, categoria, modo, ftp, tss, tipo, duracao, model, provider, prompt } = req.body || {};
+
+    // Modo resumo — gerar texto livre via IA (sem forçar JSON)
+    if (modo === 'resumo') {
+      if (!prompt) return res.status(400).json({ error: 'prompt obrigatório.' });
+      const prov = provider || 'google';
+      const providerKey = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, cerebras: process.env.CEREBRAS_API_KEY }[prov];
+      if (!providerKey) return res.status(500).json({ error: 'API Key não configurada.' });
+      try {
+        let texto = '';
+        const mdl = model || 'gemini-2.5-flash';
+        if (prov === 'google') {
+          const gRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${providerKey}`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.8, maxOutputTokens: 512 } }) }
+          );
+          const gData = await gRes.json();
+          texto = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        } else {
+          const endpoints = { groq: 'https://api.groq.com/openai/v1/chat/completions', cerebras: 'https://api.cerebras.ai/v1/chat/completions' };
+          const body = { model: mdl, messages: [{ role: 'user', content: prompt }], temperature: 0.8, max_tokens: 256 };
+          if (prov === 'groq') { delete body.max_tokens; body.max_completion_tokens = 256; }
+          const oRes = await fetch(endpoints[prov], { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${providerKey}` }, body: JSON.stringify(body) });
+          const oData = await oRes.json();
+          texto = oData.choices?.[0]?.message?.content || '';
+        }
+        return res.status(200).json({ texto: texto.trim() });
+      } catch (err) {
+        return res.status(500).json({ error: 'Erro na IA: ' + err.message });
+      }
+    }
 
     // Modo sugerir — chamar IA e devolver receita sem guardar
-    if (modo === 'sugerir') {
-      const catSugerida = tss > 80 ? 'pós-treino' : tss > 40 ? 'pré-treino' : 'refeição normal';
+    if (modo === 'sugerir') {      const catSugerida = tss > 80 ? 'pós-treino' : tss > 40 ? 'pré-treino' : 'refeição normal';
       const prompt = `És um nutricionista especializado em ciclismo de alta performance. Sugere uma receita para um atleta de XCO MTB com FTP ${ftp||240}W.\n\nContexto do treino mais recente: ${tipo||'Treino'}, ${duracao||60}min, TSS ${tss||0}.\nCategoria a sugerir: ${catSugerida}.\n\nResponde APENAS JSON sem markdown:\n{\n  "titulo": "Nome apelativo da receita",\n  "categoria": "${catSugerida}",\n  "ingredientes": "- ingrediente 1\\n- ingrediente 2",\n  "modoPreparacao": "1. Passo um\\n2. Passo dois"\n}`;
 
       const providerKey = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, cerebras: process.env.CEREBRAS_API_KEY }[provider || 'google'];

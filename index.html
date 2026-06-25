@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v99 - Dashboard Inteligente</title>
+<title>Treino App v100 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v99</div>
+      <div class="header-title">TREINO <em>APP</em> v100</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -961,18 +961,28 @@ footer {
 
       <!-- COLUNA CENTRAL -->
       <div class="dash-center">
-
-        <!-- BOTÃO PROMPT IA EXTERNA -->
-        <button id="btn-prompt-ia" onclick="copiarPromptIA()" style="
-          display:flex; align-items:center; gap:8px;
-          background:var(--paper2); border:1px solid var(--border2);
-          color:var(--ink); border-radius:8px; padding:10px 16px;
-          font-size:13px; font-weight:600; cursor:pointer;
-          margin-bottom:14px; width:100%; justify-content:center;
-          font-family:inherit; transition:all 0.2s;
-        " onmouseover="this.style.borderColor='var(--orange)'" onmouseout="this.style.borderColor='var(--border2)'">
-          📋 Pedir análise IA
-        </button>
+        <!-- RESUMO SEMANAL -->
+        <div id="resumo-semanal-box" style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+            <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px">📅 Resumo Semanal</div>
+            <button onclick="gerarResumoSemanal()" id="btn-resumo-semanal" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">✨ Gerar</button>
+          </div>
+          <div id="resumo-semanal-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
+              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-tss-total">—</div>
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">TSS semana</div>
+            </div>
+            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
+              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-treinos">—</div>
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Treinos</div>
+            </div>
+            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
+              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-sensacao">—</div>
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Sensação</div>
+            </div>
+          </div>
+          <div id="resumo-semanal-ia" style="font-size:13px;color:var(--muted);line-height:1.6;font-style:italic">Clica em "Gerar" para obter o resumo da semana.</div>
+        </div>
 
         <!-- ANÁLISE IA -->
         <div id="analise-box" class="analysis-box" style="display:none;">
@@ -1145,6 +1155,18 @@ footer {
   <!-- ══ TAB: PÓS-TREINO ══ (secção dentro de Features) -->
 
   <div id="tab-features" class="tab-panel">
+
+    <!-- BOTÃO PEDIR ANÁLISE IA -->
+    <button id="btn-prompt-ia" onclick="copiarPromptIA()" style="
+      display:flex; align-items:center; gap:8px;
+      background:var(--paper2); border:1px solid var(--border2);
+      color:var(--ink); border-radius:8px; padding:10px 16px;
+      font-size:13px; font-weight:600; cursor:pointer;
+      margin-bottom:20px; width:100%; justify-content:center;
+      font-family:inherit; transition:all 0.2s;
+    " onmouseover="this.style.borderColor='var(--orange)'" onmouseout="this.style.borderColor='var(--border2)'">
+      📋 Pedir análise IA
+    </button>
 
     <div class="section-label" style="margin-top:0">Métricas de Treino</div>
     <div class="feat-section">
@@ -1435,11 +1457,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v99 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v100 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v99"></script>
+<script src="app.js?v100"></script>
 </body>
 </html>

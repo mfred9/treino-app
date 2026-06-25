@@ -798,6 +798,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   syncFtpToInput();
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
   if (appState.analise)     updateAnaliseUI();
+  // Resumo semanal — preencher estatísticas e texto guardado
+  setTimeout(() => {
+    atualizarResumoSemanalStats();
+    const elIA = document.getElementById('resumo-semanal-ia');
+    if (elIA && appState.resumoSemanalTexto) {
+      elIA.textContent   = appState.resumoSemanalTexto;
+      elIA.style.fontStyle = 'italic';
+    }
+  }, 500);
   renderWeeklyHeaderFromState();
   checkOverreaching();
   if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
@@ -2815,6 +2824,98 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ── RESUMO SEMANAL ────────────────────────────────────────────────────────────
+
+function atualizarResumoSemanalStats() {
+  const now     = new Date();
+  const monday  = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  monday.setHours(0, 0, 0, 0);
+
+  const workouts = (appState.workouts || []).filter(w =>
+    new Date(w.start_date_local) >= monday
+  );
+
+  const tssTotal = Math.round(workouts.reduce((s, w) => s + (w.icu_training_load || 0), 0));
+  const nTreinos = workouts.length;
+
+  // Sensação média dos feedbacks da semana
+  const feedbacks = Object.values(fbState.feedbackRealizadoDado || {});
+  const sensacoes = feedbacks
+    .filter(f => f.respostas?.sensacao_geral)
+    .map(f => {
+      const s = f.respostas.sensacao_geral;
+      if (s.includes('5') || s.toLowerCase().includes('excelente')) return 5;
+      if (s.includes('4') || s.toLowerCase().includes('boa')) return 4;
+      if (s.includes('3') || s.toLowerCase().includes('normal')) return 3;
+      if (s.includes('2') || s.toLowerCase().includes('cansado')) return 2;
+      if (s.includes('1') || s.toLowerCase().includes('muito')) return 1;
+      return null;
+    })
+    .filter(Boolean);
+
+  const sensacaoMedia = sensacoes.length
+    ? (sensacoes.reduce((a, b) => a + b, 0) / sensacoes.length).toFixed(1)
+    : '—';
+
+  const elTss      = document.getElementById('resumo-tss-total');
+  const elTreinos  = document.getElementById('resumo-treinos');
+  const elSensacao = document.getElementById('resumo-sensacao');
+  if (elTss)      elTss.textContent      = tssTotal || '—';
+  if (elTreinos)  elTreinos.textContent  = nTreinos || '—';
+  if (elSensacao) elSensacao.textContent = sensacaoMedia;
+
+  return { tssTotal, nTreinos, sensacaoMedia, workouts };
+}
+
+async function gerarResumoSemanal() {
+  const btn = document.getElementById('btn-resumo-semanal');
+  const elIA = document.getElementById('resumo-semanal-ia');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+  if (elIA) elIA.textContent = 'A gerar resumo...';
+
+  const { tssTotal, nTreinos, sensacaoMedia, workouts } = atualizarResumoSemanalStats();
+  const ftp = getActiveFtp() || 240;
+  const tsb = Math.round((appState.athleteData?.ctl || 0) - (appState.athleteData?.atl || 0));
+
+  const tiposTreino = workouts.map(w => w.type || w.name || 'Treino').join(', ') || 'sem dados';
+
+  const prompt = `És um treinador pessoal de ciclismo XCO. Resume a semana de treino do atleta em 2-3 frases directas e motivadoras, com base nos dados abaixo. Sem introduções, vai directo ao ponto.
+
+DADOS DA SEMANA:
+- Treinos realizados: ${nTreinos}
+- TSS total: ${tssTotal}
+- Tipos: ${tiposTreino}
+- Sensação média (1-5): ${sensacaoMedia}
+- TSB actual: ${tsb > 0 ? '+' : ''}${tsb}
+- FTP: ${ftp}W
+
+Responde APENAS com o texto do resumo (sem JSON, sem títulos, sem markdown).`;
+
+  try {
+    const res  = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        modo: 'resumo',
+        prompt,
+        model:    selectedModel,
+        provider: selectedProvider
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro na IA');
+    if (elIA) { elIA.textContent = data.texto; elIA.style.fontStyle = 'italic'; }
+    // Guardar no estado para não perder ao navegar
+    appState.resumoSemanalTexto = data.texto;
+    saveState();
+  } catch (err) {
+    if (elIA) elIA.textContent = 'Erro ao gerar resumo: ' + err.message;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✨ Gerar'; }
+  }
+}
+
 // ── TAB RECEITAS ─────────────────────────────────────────────────────────────
 
 const CATEGORIAS_CORES = {
@@ -3055,7 +3156,8 @@ const IDEIAS = [
     num: 6,
     titulo: 'Tab Receitas',
     desc: 'Nova tab para o Fred inserir e consultar receitas (lista própria, fora do fluxo de treinos). Estrutura base: título, ingredientes, modo de preparação, e talvez categoria (pequeno-almoço, pré-treino, pós-treino, refeição normal).',
-    estado: 'pendente',
+    estado: 'feito',
+    versao: 'v99',
     notas: [
       'IDEIAS RELACIONADAS (a decidir quais incluir):',
       '— Ligar receitas a contexto de treino: marcar uma receita como "pré-treino" ou "pós-treino" e sugerir automaticamente com base no TSS/duração do treino do dia (ex: treino intenso hoje → sugerir receita de recuperação com mais hidratos)',
@@ -3162,6 +3264,17 @@ const IDEIAS = [
     notas: [
       'API usa bearer token — o Fred captura o token nas ferramentas de developer do browser enquanto usa o ProBikeGarage.',
       'Repositório de referência para perceber a API: https://github.com/mfa/probikegarage-to-sqlite',
+    ]
+  },
+  {
+    num: 22,
+    titulo: 'Monitor de armazenamento Redis',
+    desc: 'Painel (na tab Ideias ou Features) que mostra o uso actual do Redis: número de chaves por tipo (feedbacks, receitas, correcções RC, histórico IA), tamanho estimado, e percentagem do limite do plano Upstash gratuito. Alerta visual quando o uso ultrapassar 80% do limite, com sugestão de limpeza (apagar feedbacks mais antigos, receitas não utilizadas, etc.).',
+    estado: 'pendente',
+    notas: [
+      'Upstash free tier: 10.000 comandos/dia e 256MB de armazenamento.',
+      'Usar DBSIZE para contar chaves totais e INFO memory para tamanho estimado via API REST do Upstash.',
+      'Mostrar breakdown por prefixo: hr_correction:*, receita:*, feedback:*, workout:*, etc.',
     ]
   },
 ];
