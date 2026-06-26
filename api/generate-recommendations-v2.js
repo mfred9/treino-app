@@ -88,7 +88,7 @@ export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration,
 
   return `És um treinador de ciclismo XCO. Gera exactamente ${tipos.length} treinos personalizados.
 
-ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO)' : tsb > 10 ? ' (RECUPERADO)' : ''}
+ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO)' : tsb > 10 ? ' (RECUPERADO)' : ''}${athleteData.contextoCompeticao || ''}
 TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}
 
 DURAÇÃO: ${duration}min por treino

@@ -25,7 +25,7 @@ function buildPromptDias(diasNums, days, athleteData, recentWorkouts, duration, 
 
   return `És um treinador profissional de ciclismo XCO. Cria um plano parcial de treino para os dias indicados, com treinos cativantes, variados e progressivos.
 
-ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO — começa suave)' : tsb > 10 ? ' (RECUPERADO — pode qualidade)' : ''}
+ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO — começa suave)' : tsb > 10 ? ' (RECUPERADO — pode qualidade)' : ''}${athleteData.contextoCompeticao || ''}
 DURAÇÃO: ${duration}min (excepto dias de descanso)
 TREINOS RECENTES:\n${recentText}${formatWellnessForPrompt(wellnessData)}
 

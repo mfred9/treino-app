@@ -237,6 +237,9 @@ async function fetchIntervalsData() {
     saveState();
     updateStatsUI();
     updateHistoryUI();
+    checkOverreaching();
+    checkDestreino();
+    atualizarResumoSemanalStats();
   } catch(err) {
     console.error('fetchIntervalsData:', err);
     showAlert('Aviso: não foi possível sincronizar com Intervals.icu.');
@@ -809,6 +812,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }, 500);
   renderWeeklyHeaderFromState();
   checkOverreaching();
+  checkDestreino();
+  checkModoCompeticao();
   if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
   updateLastSyncUI();
 
@@ -1831,6 +1836,33 @@ function checkOverreaching() {
   }
 }
 
+function checkDestreino() {
+  const workouts = appState.workouts || [];
+  const banner   = document.getElementById('destreino-banner');
+  const msg      = document.getElementById('destreino-msg');
+  if (!banner || !msg) return;
+
+  if (!workouts.length) { banner.style.display = 'none'; return; }
+
+  // Última actividade registada
+  const ultima  = workouts.reduce((max, w) => {
+    const d = new Date(w.start_date_local);
+    return d > max ? d : max;
+  }, new Date(0));
+
+  const hoje    = new Date();
+  const diasSem = Math.floor((hoje - ultima) / 86400000);
+  const LIMITE  = 5;
+
+  if (diasSem >= LIMITE) {
+    const tipoSugerido = diasSem >= 10 ? 'Endurance leve (Z2, 45min)' : 'Recovery (Z1, 30-45min)';
+    msg.innerHTML = `Último treino há <strong>${diasSem} dias</strong>. O corpo pode estar a perder adaptações. Sugestão de retoma: <strong>${tipoSugerido}</strong>.`;
+    banner.style.display = '';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
 // ═══════════════════════════════════════════════════════════
 // ── FASE DE TREINO ──────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════
@@ -2021,7 +2053,7 @@ async function generatePlan7() {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        athleteData:    {...(appState.athleteData||{}), ftp},
+        athleteData:    {...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao()},
         recentWorkouts: getWorkoutsWithCorrections(),
         duration:       dur,
         model:          selectedModel,
@@ -2240,7 +2272,7 @@ async function runPostTrainingAnalysis() {
       body: JSON.stringify({
         executedWorkout: latest,
         plannedWorkout:  planned,
-        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp()},
+        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp(), contextoCompeticao: getContextoCompeticao()},
         model:           selectedModel,
         provider:        selectedProvider
       })
@@ -2410,7 +2442,7 @@ async function analyzeAndRecommendV2() {
 
     // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
     setProgress(1, 2, 'A calcular rascunhos locais...');
-    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' };
+    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() }, duration, tipos: outrosTipos, modo: 'drafts' };
     console.log('[DIAGNÓSTICO] Enviando para drafts:', JSON.stringify(bodyDrafts));
     const controllerDrafts = new AbortController();
     const timeoutDrafts = setTimeout(() => controllerDrafts.abort(), 15000); // 15s — modo drafts é local, não devia demorar
@@ -2450,7 +2482,7 @@ async function analyzeAndRecommendV2() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          athleteData:    { ...(appState.athleteData||{}), ftp },
+          athleteData:    { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() },
           recentWorkouts: getWorkoutsWithCorrections(),
           duration,
           model:         selectedModel,
@@ -2518,7 +2550,7 @@ async function criarTreinoV2(tipo, btnEl) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        athleteData:    { ...(appState.athleteData||{}), ftp },
+        athleteData:    { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() },
         recentWorkouts: getWorkoutsWithCorrections(),
         duration,
         model:         selectedModel,
@@ -2824,6 +2856,90 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ── MODO COMPETIÇÃO ───────────────────────────────────────────────────────────
+
+function checkModoCompeticao() {
+  const prova = appState.modoCompeticao;
+  const banner = document.getElementById('competicao-banner');
+  const setup  = document.getElementById('competicao-setup');
+  if (!banner || !setup) return;
+
+  if (!prova?.data) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const hoje    = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  const dataProva = new Date(prova.data + 'T00:00:00');
+  const diasRestantes = Math.ceil((dataProva - hoje) / 86400000);
+
+  if (diasRestantes < 0) {
+    // Prova já passou — limpar
+    delete appState.modoCompeticao;
+    saveState();
+    banner.style.display = 'none';
+    return;
+  }
+
+  const elTitulo = document.getElementById('competicao-titulo');
+  const elMsg    = document.getElementById('competicao-msg');
+  if (elTitulo) elTitulo.textContent = `🏆 ${prova.nome || 'Modo Competição'}`;
+  if (elMsg) {
+    if (diasRestantes === 0) elMsg.textContent = 'A prova é HOJE! Boa sorte! 💪';
+    else if (diasRestantes === 1) elMsg.textContent = 'A prova é AMANHÃ — foca no descanso e activação leve.';
+    else elMsg.textContent = `Faltam ${diasRestantes} dias para a prova. Os treinos são ajustados para pico de forma.`;
+  }
+  banner.style.display = '';
+  setup.style.display  = 'none';
+}
+
+function toggleSetupCompeticao() {
+  const setup = document.getElementById('competicao-setup');
+  if (!setup) return;
+  const visivel = setup.style.display !== 'none';
+  setup.style.display = visivel ? 'none' : '';
+  if (!visivel) {
+    const prova = appState.modoCompeticao;
+    if (prova?.nome) document.getElementById('competicao-nome').value = prova.nome;
+    if (prova?.data) document.getElementById('competicao-data').value = prova.data;
+  }
+}
+
+function activarModoCompeticao() {
+  const nome = document.getElementById('competicao-nome')?.value.trim();
+  const data = document.getElementById('competicao-data')?.value;
+  if (!data) { showAlert('⚠️ Define a data da prova.', 'error'); return; }
+
+  appState.modoCompeticao = { nome: nome || 'Prova', data };
+  saveState();
+  document.getElementById('competicao-setup').style.display = 'none';
+  checkModoCompeticao();
+  showAlert(`✅ Modo Competição activado — ${nome || 'Prova'} em ${new Date(data + 'T00:00:00').toLocaleDateString('pt-PT')}.`, 'success');
+}
+
+function desactivarModoCompeticao() {
+  delete appState.modoCompeticao;
+  saveState();
+  const banner = document.getElementById('competicao-banner');
+  if (banner) banner.style.display = 'none';
+  showAlert('Modo Competição desactivado.', 'success');
+}
+
+function getContextoCompeticao() {
+  const prova = appState.modoCompeticao;
+  if (!prova?.data) return '';
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const dataProva = new Date(prova.data + 'T00:00:00');
+  const dias = Math.ceil((dataProva - hoje) / 86400000);
+  if (dias < 0) return '';
+  const fase = dias <= 3 ? 'TAPERING FINAL — treinos muito leves, foco em activação'
+    : dias <= 7 ? 'TAPERING — reduzir volume, manter alguma intensidade'
+    : dias <= 14 ? 'PRÉ-COMPETIÇÃO — semana de carga moderada, sem exageros'
+    : 'PREPARAÇÃO — continuar treinos normais orientados para a prova';
+  return `\nMODO COMPETIÇÃO ACTIVO: Prova "${prova.nome}" em ${dias} dias (${new Date(prova.data + 'T00:00:00').toLocaleDateString('pt-PT')}). Fase: ${fase}.`;
+}
+
 // ── RESUMO SEMANAL ────────────────────────────────────────────────────────────
 
 function atualizarResumoSemanalStats() {
@@ -3172,7 +3288,8 @@ const IDEIAS = [
     num: 7,
     titulo: 'Resumo Semanal automático',
     desc: 'Todas as segundas-feiras, a app mostra um resumo da semana anterior: TSS total, treinos feitos, sensação média (do feedback), e uma frase gerada pela IA a comentar a semana.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v100'
   },
   {
     num: 8,

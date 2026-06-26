@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v100 - Dashboard Inteligente</title>
+<title>Treino App v102 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v100</div>
+      <div class="header-title">TREINO <em>APP</em> v102</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -932,6 +932,39 @@ footer {
     </div>
   </div>
 
+  <!-- Banner destreino — aparece dinamicamente -->
+  <div id="destreino-banner" style="display:none;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+    <div style="display:flex;align-items:flex-start;gap:10px">
+      <div style="font-size:20px;flex-shrink:0">🛌</div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#fbbf24;margin-bottom:4px">Alerta de Destreino</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.65" id="destreino-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Banner Modo Competição — aparece quando activo -->
+  <div id="competicao-banner" style="display:none;background:rgba(232,93,4,0.08);border:1px solid rgba(232,93,4,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="font-size:20px;flex-shrink:0">🏆</div>
+      <div style="flex:1">
+        <div style="font-size:13px;font-weight:600;color:var(--orange);margin-bottom:2px" id="competicao-titulo">Modo Competição</div>
+        <div style="font-size:12px;color:var(--muted)" id="competicao-msg"></div>
+      </div>
+      <button onclick="desactivarModoCompeticao()" style="background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:4px 8px;font-size:11px;cursor:pointer;font-family:inherit;flex-shrink:0">✕ Desactivar</button>
+    </div>
+  </div>
+
+  <!-- Activar Modo Competição (oculto por defeito, aparece quando não há prova definida) -->
+  <div id="competicao-setup" style="display:none;background:var(--paper2);border:1px solid var(--border2);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+    <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:10px">🏆 Modo Competição</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="competicao-nome" placeholder="Nome da prova" style="flex:1;min-width:140px;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+      <input type="date" id="competicao-data" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
+      <button onclick="activarModoCompeticao()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">Activar</button>
+    </div>
+  </div>
+
   <!-- ══ TAB: DASHBOARD ══ -->
   <div id="tab-dashboard" class="tab-panel active">
 
@@ -982,6 +1015,9 @@ footer {
             </div>
           </div>
           <div id="resumo-semanal-ia" style="font-size:13px;color:var(--muted);line-height:1.6;font-style:italic">Clica em "Gerar" para obter o resumo da semana.</div>
+          <div style="margin-top:10px;text-align:right">
+            <button onclick="toggleSetupCompeticao()" style="background:transparent;border:none;color:var(--muted);font-size:11px;cursor:pointer;font-family:inherit;padding:0">🏆 Definir prova</button>
+          </div>
         </div>
 
         <!-- ANÁLISE IA -->
@@ -1457,11 +1493,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v100 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v102 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v100"></script>
+<script src="app.js?v102"></script>
 </body>
 </html>
