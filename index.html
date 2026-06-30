@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v109 - Dashboard Inteligente</title>
+<title>Treino App v110 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v109</div>
+      <div class="header-title">TREINO <em>APP</em> v110</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -916,6 +916,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
   <button class="tab-btn" onclick="switchTab('receitas')">🍽️ Receitas</button>
   <button class="tab-btn" onclick="switchTab('resumos')">📅 Resumos</button>
+  <button class="tab-btn" onclick="switchTab('equipamento')">🚲 Equipamento</button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -1499,6 +1500,22 @@ footer {
     </div>
   </div> <!-- /tab-resumos -->
 
+  <div id="tab-equipamento" class="tab-panel">
+    <div style="max-width:700px;margin:0 auto;padding:16px 0">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <div class="section-label" style="margin:0">🚲 Equipamento</div>
+        <button onclick="carregarEquipamento()" id="btn-refresh-equip" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">⟳ Actualizar</button>
+      </div>
+
+      <div id="equipamento-alertas" style="margin-bottom:16px"></div>
+      <div id="equipamento-list">
+        <div class="empty-state"><div class="empty-icon">🚲</div><p>A carregar equipamento do ProBikeGarage...</p></div>
+      </div>
+
+    </div>
+  </div> <!-- /tab-equipamento -->
+
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
 
@@ -1526,11 +1543,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v109 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v110 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v109"></script>
+<script src="app.js?v110"></script>
 </body>
 </html>

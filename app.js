@@ -3311,6 +3311,101 @@ Responde APENAS com o texto do resumo (sem JSON, sem títulos, sem markdown).`;
   }
 }
 
+// ── TAB EQUIPAMENTO (ProBikeGarage) ──────────────────────────────────────────
+
+const TIPO_COMPONENTE_LABELS = {
+  'chain': '⛓️ Corrente', 'tyre': '🛞 Pneu', 'bottom-bracket': '⚙️ Eixo Pedaleiro',
+  'cassette': '⚙️ Cassete', 'chainring': '⚙️ Coroa', 'brake-pad': '🛑 Pastilha de Travão',
+  'fork': '🔧 Suspensão Dianteira', 'shock': '🔧 Amortecedor', 'bearing': '⚙️ Rolamento'
+};
+
+function fmtKm(metros) {
+  return (metros / 1000).toFixed(0);
+}
+
+async function carregarEquipamento() {
+  const list    = document.getElementById('equipamento-list');
+  const alertas = document.getElementById('equipamento-alertas');
+  if (!list) return;
+
+  try {
+    const [bikesRes, compRes] = await Promise.all([
+      fetch(`${API_BASE}/probikegarage?action=bikes`),
+      fetch(`${API_BASE}/probikegarage?action=components`)
+    ]);
+    const bikesData = await bikesRes.json();
+    const compData  = await compRes.json();
+
+    if (bikesData.error || compData.error) throw new Error(bikesData.error || compData.error);
+
+    const bikes      = bikesData.bikes || [];
+    const components = compData.components || [];
+
+    if (!bikes.length) {
+      list.innerHTML = `<div class="empty-state"><div class="empty-icon">🚲</div><p>Sem bicicletas encontradas no ProBikeGarage.</p></div>`;
+      return;
+    }
+
+    // Alertas de manutenção — componentes que precisam ou vão precisar
+    const precisamManutencao = components.filter(c =>
+      c.status?.requires_maintenance || c.status?.will_require_maintenance
+    );
+
+    if (precisamManutencao.length && alertas) {
+      alertas.innerHTML = precisamManutencao.map(c => {
+        const urgente = c.status.does_require_maintenance;
+        const pct     = c.status.next_maintenance_percent;
+        const cor     = urgente ? '#ef4444' : '#fbbf24';
+        const bg      = urgente ? 'rgba(239,68,68,0.08)' : 'rgba(251,191,36,0.08)';
+        const brd     = urgente ? 'rgba(239,68,68,0.3)'  : 'rgba(251,191,36,0.3)';
+        const label   = TIPO_COMPONENTE_LABELS[c.type] || c.type;
+        const interval = c.service_intervals?.[0];
+        const restante = interval ? fmtKm(Math.abs(interval.next)) : '?';
+        const msg = urgente
+          ? `${label} "${c.name}" já ultrapassou o limite — trocar assim que possível.`
+          : `${label} "${c.name}" a ${pct}% do limite (faltam ~${restante}km).`;
+        return `<div style="background:${bg};border:1px solid ${brd};border-radius:10px;padding:10px 14px;margin-bottom:8px;display:flex;align-items:center;gap:10px">
+          <div style="font-size:16px">${urgente ? '🔴' : '🟡'}</div>
+          <div style="font-size:12px;color:var(--ink);line-height:1.5">${msg}</div>
+        </div>`;
+      }).join('');
+    } else if (alertas) {
+      alertas.innerHTML = '';
+    }
+
+    // Lista por bicicleta
+    list.innerHTML = bikes.map(bike => {
+      const compsDaBike = components.filter(c =>
+        (c.current_installations || []).some(inst => inst.bike_id === bike.id && inst.removed_at === '0001-01-01T00:00:00Z')
+      );
+      const km = fmtKm(bike.usage?.distance || 0);
+
+      const compsHtml = compsDaBike.length
+        ? compsDaBike.map(c => {
+            const label = TIPO_COMPONENTE_LABELS[c.type] || c.type;
+            const status = c.status;
+            const corStatus = status?.does_require_maintenance ? '#ef4444' : status?.will_require_maintenance ? '#fbbf24' : '#4ade80';
+            return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
+              <div style="font-size:12px;color:var(--ink)">${label} — ${c.name}</div>
+              <div style="width:8px;height:8px;border-radius:50%;background:${corStatus};flex-shrink:0"></div>
+            </div>`;
+          }).join('')
+        : '<div style="font-size:12px;color:var(--muted);padding:6px 0">Sem componentes registados.</div>';
+
+      return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+          <div style="font-size:15px;font-weight:700;color:var(--ink)">🚲 ${bike.name}</div>
+          <div style="font-size:12px;color:var(--muted)">${km}km · ${bike.usage?.rides || 0} treinos</div>
+        </div>
+        <div>${compsHtml}</div>
+      </div>`;
+    }).join('');
+
+  } catch (err) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>Erro ao carregar equipamento: ${err.message}</p></div>`;
+  }
+}
+
 // ── TAB RECEITAS ─────────────────────────────────────────────────────────────
 
 const CATEGORIAS_CORES = {
@@ -3662,7 +3757,8 @@ const IDEIAS = [
     num: 21,
     titulo: 'Registo de equipamento (ProBikeGarage)',
     desc: 'Integração com a API do ProBikeGarage para mostrar bicicletas e componentes instalados, quilometragem acumulada por componente, e alertas quando um componente se aproxima do limite de substituição.',
-    estado: 'pendente',
+    estado: 'feito',
+    versao: 'v110',
     notas: [
       'API usa bearer token — o Fred captura o token nas ferramentas de developer do browser enquanto usa o ProBikeGarage.',
       'Repositório de referência para perceber a API: https://github.com/mfa/probikegarage-to-sqlite',
@@ -3723,6 +3819,7 @@ switchTab = function(tab) {
   if (tab === 'feedback') carregarFeedback();
   if (tab === 'receitas') carregarReceitas();
   if (tab === 'resumos')  { atualizarResumoSemanalStats(); carregarResumosMensais(); }
+  if (tab === 'equipamento') carregarEquipamento();
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
