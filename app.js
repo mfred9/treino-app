@@ -3231,7 +3231,7 @@ async function carregarResumosMensais() {
   const list = document.getElementById('resumos-mensais-list');
   if (!list) return;
   try {
-    const res  = await fetch(`${API_BASE}/resumos`);
+    const res  = await fetch(`${API_BASE}/receitas?recurso=resumos`);
     const data = await res.json();
     const resumos = data.resumos || [];
     if (!resumos.length) {
@@ -3288,10 +3288,11 @@ DADOS DO MÊS:
 Responde APENAS com o texto do resumo (sem JSON, sem títulos, sem markdown).`;
 
   try {
-    const res  = await fetch(`${API_BASE}/resumos`, {
+    const res  = await fetch(`${API_BASE}/receitas`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        modo:     'resumo_mensal',
         mes: mesId,
         prompt,
         model:    selectedModel,
