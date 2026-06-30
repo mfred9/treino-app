@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v102 - Dashboard Inteligente</title>
+<title>Treino App v107 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v102</div>
+      <div class="header-title">TREINO <em>APP</em> v107</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -915,6 +915,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
   <button class="tab-btn" onclick="switchTab('receitas')">🍽️ Receitas</button>
+  <button class="tab-btn" onclick="switchTab('resumos')">📅 Resumos</button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -939,6 +940,17 @@ footer {
       <div>
         <div style="font-size:13px;font-weight:600;color:#fbbf24;margin-bottom:4px">Alerta de Destreino</div>
         <div style="font-size:12px;color:var(--muted);line-height:1.65" id="destreino-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Banner Plateau — aparece quando detectado -->
+  <div id="plateau-banner" style="display:none;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+    <div style="display:flex;align-items:flex-start;gap:10px">
+      <div style="font-size:20px;flex-shrink:0">📊</div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#a78bfa;margin-bottom:4px">Plateau Detectado</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.65" id="plateau-msg"></div>
       </div>
     </div>
   </div>
@@ -994,32 +1006,6 @@ footer {
 
       <!-- COLUNA CENTRAL -->
       <div class="dash-center">
-        <!-- RESUMO SEMANAL -->
-        <div id="resumo-semanal-box" style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:14px">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-            <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px">📅 Resumo Semanal</div>
-            <button onclick="gerarResumoSemanal()" id="btn-resumo-semanal" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">✨ Gerar</button>
-          </div>
-          <div id="resumo-semanal-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
-            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
-              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-tss-total">—</div>
-              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">TSS semana</div>
-            </div>
-            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
-              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-treinos">—</div>
-              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Treinos</div>
-            </div>
-            <div style="text-align:center;padding:8px;background:var(--paper3);border-radius:8px">
-              <div style="font-size:20px;font-weight:700;color:var(--orange)" id="resumo-sensacao">—</div>
-              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Sensação</div>
-            </div>
-          </div>
-          <div id="resumo-semanal-ia" style="font-size:13px;color:var(--muted);line-height:1.6;font-style:italic">Clica em "Gerar" para obter o resumo da semana.</div>
-          <div style="margin-top:10px;text-align:right">
-            <button onclick="toggleSetupCompeticao()" style="background:transparent;border:none;color:var(--muted);font-size:11px;cursor:pointer;font-family:inherit;padding:0">🏆 Definir prova</button>
-          </div>
-        </div>
-
         <!-- ANÁLISE IA -->
         <div id="analise-box" class="analysis-box" style="display:none;">
           <div class="analysis-lbl">🧠 Análise do Treinador IA</div>
@@ -1043,6 +1029,7 @@ footer {
           </select>
           <select id="duration-select-v2" style="display:none"></select>
           <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
+          <button onclick="toggleSetupCompeticao()" id="btn-competicao" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:8px;color:var(--orange);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">🏆 Prova</button>
         </div>
 
         <!-- Barra de progresso IA -->
@@ -1354,6 +1341,13 @@ footer {
       <div id="feat-tsb-forecast"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera uma análise para ver a previsão</div></div>
     </div>
 
+      <div class="feat-section-title">Peso Corporal</div>
+      <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:16px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:12px">Dados importados automaticamente do Zepp via Intervals.icu (últimos 30 dias).</div>
+        <canvas id="peso-chart" height="160"></canvas>
+        <div id="peso-empty" style="display:none;text-align:center;padding:24px;color:var(--muted);font-size:13px">Sem dados de peso nos últimos 30 dias.</div>
+      </div>
+
   </div> <!-- /tab-features -->
 
   <!-- ══ TAB: TREINOS (laboratório experimental — isolado das Recomendações) ══ -->
@@ -1466,6 +1460,45 @@ footer {
     </div>
   </div> <!-- /tab-receitas -->
 
+  <div id="tab-resumos" class="tab-panel">
+    <div style="max-width:700px;margin:0 auto;padding:16px 0">
+
+      <!-- RESUMO SEMANAL -->
+      <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:20px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <div style="font-size:13px;font-weight:700;color:var(--ink)">📅 Resumo Semanal</div>
+          <button onclick="gerarResumoSemanal()" id="btn-resumo-semanal" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">✨ Gerar</button>
+        </div>
+        <div id="resumo-semanal-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+          <div style="text-align:center;padding:10px;background:var(--paper3);border-radius:8px">
+            <div style="font-size:22px;font-weight:700;color:var(--orange)" id="resumo-tss-total">—</div>
+            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">TSS semana</div>
+          </div>
+          <div style="text-align:center;padding:10px;background:var(--paper3);border-radius:8px">
+            <div style="font-size:22px;font-weight:700;color:var(--orange)" id="resumo-treinos">—</div>
+            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Treinos</div>
+          </div>
+          <div style="text-align:center;padding:10px;background:var(--paper3);border-radius:8px">
+            <div style="font-size:22px;font-weight:700;color:var(--orange)" id="resumo-sensacao">—</div>
+            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-top:2px">Sensação</div>
+          </div>
+        </div>
+        <div id="resumo-semanal-ia" style="font-size:13px;color:var(--muted);line-height:1.6;font-style:italic">Clica em "Gerar" para obter o resumo da semana.</div>
+      </div>
+
+      <!-- RESUMO MENSAL -->
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <div class="section-label" style="margin:0">🗓️ Resumos Mensais</div>
+        <button onclick="gerarResumoMensal()" id="btn-resumo-mensal" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">✨ Gerar mês actual</button>
+      </div>
+
+      <div id="resumos-mensais-list">
+        <div class="empty-state"><div class="empty-icon">🗓️</div><p>Sem resumos mensais ainda — gera o primeiro!</p></div>
+      </div>
+
+    </div>
+  </div> <!-- /tab-resumos -->
+
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
 
@@ -1493,11 +1526,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v102 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v107 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v102"></script>
+<script src="app.js?v107"></script>
 </body>
 </html>

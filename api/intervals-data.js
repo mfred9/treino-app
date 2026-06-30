@@ -31,10 +31,11 @@ export default async function handler(req, res) {
       if (ride) ftp = ride.ftp;
     }
 
-    let ctl      = athlete.ctl || athlete.fitness || 0;
-    let atl      = athlete.atl || athlete.fatigue || 0;
-    let rampRate = null;
-    let eftp     = null;
+    let ctl          = athlete.ctl || athlete.fitness || 0;
+    let atl          = athlete.atl || athlete.fatigue || 0;
+    let rampRate     = null;
+    let eftp         = null;
+    let weightHistory = [];
 
     // 2. Wellness
     const today = new Date().toISOString().split('T')[0];
@@ -60,6 +61,11 @@ export default async function handler(req, res) {
           rampRate  = recent.rampRate  || null;
           eftp      = recent.eFTP || recent.eftp || recent.estimatedFTP || null;
         }
+        // Histórico de peso dos últimos 30 dias
+        weightHistory = wellness
+          .filter(w => w.weight && w.id)
+          .map(w => ({ date: w.id, weight: w.weight }))
+          .sort((a, b) => a.date.localeCompare(b.date));
       }
     } catch(e) {}
 
@@ -144,7 +150,8 @@ export default async function handler(req, res) {
     return res.status(200).json({
       athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight, rampRate, eftp },
       workouts: cyclingWorkouts,
-      wellnessData: wellnessData
+      wellnessData:  wellnessData,
+      weightHistory: weightHistory
     });
 
   } catch (err) {

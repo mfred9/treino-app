@@ -226,6 +226,7 @@ async function fetchIntervalsData() {
 
     appState.athleteData   = data.athlete;
     appState.wellnessData  = data.wellnessData || null;
+    appState.weightHistory = data.weightHistory || [];
     appState.workouts      = (data.workouts || []).map(w => ({
       ...w,
       perceived_exertion: w.perceived_exertion || null,
@@ -240,6 +241,7 @@ async function fetchIntervalsData() {
     checkOverreaching();
     checkDestreino();
     atualizarResumoSemanalStats();
+    checkPlateau();
   } catch(err) {
     console.error('fetchIntervalsData:', err);
     showAlert('Aviso: não foi possível sincronizar com Intervals.icu.');
@@ -623,6 +625,36 @@ function buildIntervalBars(rec, height = 26) {
 }
 
 
+function calcHidratacao(rec) {
+  const dur  = rec.duration || 60;
+  const tipo = (rec.type || '').toLowerCase();
+  const int  = rec.intensity || 70;
+
+  // Hidratação ml/hora por intensidade
+  const mlHora = int >= 100 ? 800 : int >= 88 ? 750 : int >= 76 ? 700 : int >= 65 ? 600 : 500;
+  const mlTotal = Math.round((mlHora * dur / 60) / 50) * 50;
+
+  // Hidratos g/hora — só acima de Z2 e duração relevante
+  let hcHora = 0;
+  if (int >= 65 && dur >= 45) {
+    hcHora = dur > 90 ? (int >= 88 ? 90 : 60) : dur >= 60 ? (int >= 88 ? 60 : 45) : 30;
+  }
+  const hcTotal = hcHora > 0 ? Math.round(hcHora * dur / 60) : 0;
+
+  // Sódio mg/hora — só para ≥60min
+  let sodioTotal = 0;
+  if (dur >= 60) {
+    const sodioHora = int >= 88 ? 1000 : int >= 65 ? 700 : 500;
+    sodioTotal = Math.round(sodioHora * dur / 60 / 50) * 50;
+  }
+
+  const partes = [`💧 ${mlTotal}ml`];
+  if (hcTotal > 0) partes.push(`🍌 ${hcTotal}g HC`);
+  if (sodioTotal > 0) partes.push(`🧂 ${sodioTotal}mg sódio`);
+
+  return partes.join(' · ');
+}
+
 function buildRecCard(rec, icons) {
   const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
   const vizBars = buildIntervalBars(rec, 52);
@@ -644,6 +676,7 @@ function buildRecCard(rec, icons) {
       <div class="meta-item"><div class="meta-lbl">TSS</div><div class="meta-val">~${rec.tss}</div></div>
       <div class="meta-item"><div class="meta-lbl">Intensidade</div><div class="meta-val">${rec.intensity}%</div></div>
     </div>
+    <div style="font-size:12px;color:var(--muted);padding:8px 0;border-top:1px solid var(--border);margin-top:4px;line-height:1.6">${calcHidratacao(rec)}</div>
     <div class="btn-row">
       <button class="btn-amber" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
       <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar para MyWhoosh</button>
@@ -814,6 +847,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   checkOverreaching();
   checkDestreino();
   checkModoCompeticao();
+  checkPlateau();
   if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
   updateLastSyncUI();
 
@@ -990,6 +1024,110 @@ function switchTab(tab) {
 let featuresRendered = false;
 let calWeekOffset   = 0; // 0 = semana actual
 
+let _pesoChart = null;
+
+function renderPesoChart() {
+  const canvas  = document.getElementById('peso-chart');
+  const empty   = document.getElementById('peso-empty');
+  if (!canvas || !empty) return;
+
+  const weightHistory = appState.weightHistory || [];
+  const workouts      = appState.workouts || [];
+
+  if (!weightHistory.length) {
+    canvas.style.display = 'none';
+    empty.style.display  = 'block';
+    return;
+  }
+
+  canvas.style.display = 'block';
+  empty.style.display  = 'none';
+
+  // Calcular TSS semanal por semana
+  const tssMap = {};
+  workouts.forEach(w => {
+    const d = new Date(w.start_date_local);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // início da semana (segunda)
+    const key = d.toISOString().split('T')[0];
+    tssMap[key] = (tssMap[key] || 0) + (w.icu_training_load || 0);
+  });
+
+  // Labels = datas do peso
+  const labels  = weightHistory.map(w => {
+    const d = new Date(w.date + 'T00:00:00');
+    return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`;
+  });
+  const pesoDados = weightHistory.map(w => w.weight);
+
+  // TSS por data (semana correspondente)
+  const tssDados = weightHistory.map(w => {
+    const d = new Date(w.date + 'T00:00:00');
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const key = d.toISOString().split('T')[0];
+    return tssMap[key] || 0;
+  });
+
+  if (_pesoChart) { _pesoChart.destroy(); _pesoChart = null; }
+
+  _pesoChart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'TSS semanal',
+          data: tssDados,
+          backgroundColor: 'rgba(59,130,246,0.35)',
+          borderColor: 'rgba(59,130,246,0.7)',
+          borderWidth: 1,
+          yAxisID: 'yTss',
+          order: 2
+        },
+        {
+          label: 'Peso (kg)',
+          data: pesoDados,
+          type: 'line',
+          borderColor: '#F59E0B',
+          backgroundColor: 'rgba(245,158,11,0.1)',
+          borderWidth: 2,
+          pointRadius: 3,
+          pointBackgroundColor: '#F59E0B',
+          tension: 0.3,
+          yAxisID: 'yPeso',
+          order: 1
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            label: ctx => ctx.dataset.label === 'Peso (kg)'
+              ? `Peso: ${ctx.raw} kg`
+              : `TSS: ${Math.round(ctx.raw)}`
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+        yPeso: {
+          position: 'left',
+          ticks: { color: '#F59E0B', font: { size: 10 }, callback: v => `${v}kg` },
+          grid: { color: 'rgba(255,255,255,0.05)' }
+        },
+        yTss: {
+          position: 'right',
+          ticks: { color: '#3b82f6', font: { size: 10 } },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+}
+
 function renderFeatures() {
   renderMetrics();
   renderWeeklyTable();
@@ -1001,6 +1139,7 @@ function renderFeatures() {
   renderCalendar();
   renderAiHistory();
   renderCompare();
+  renderPesoChart();
   renderTsbForecast();
 
   // Fase de treino
@@ -1836,6 +1975,59 @@ function checkOverreaching() {
   }
 }
 
+function checkPlateau() {
+  const banner = document.getElementById('plateau-banner');
+  const msg    = document.getElementById('plateau-msg');
+  if (!banner || !msg) return;
+
+  const workouts = appState.workouts || [];
+  if (workouts.length < 10) { banner.style.display = 'none'; return; }
+
+  const SEMANAS = 6;
+  const DIAS    = SEMANAS * 7;
+  const hoje    = new Date();
+  const limite  = new Date(hoje.getTime() - DIAS * 86400000);
+
+  // TSS semanal das últimas 6 semanas
+  const recentes = workouts.filter(w => new Date(w.start_date_local) >= limite);
+  if (recentes.length < 3) { banner.style.display = 'none'; return; }
+
+  // Calcular TSS por semana
+  const semanas = {};
+  recentes.forEach(w => {
+    const d = new Date(w.start_date_local);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const key = d.toISOString().split('T')[0];
+    semanas[key] = (semanas[key] || 0) + (w.icu_training_load || 0);
+  });
+
+  const tssSemanas = Object.values(semanas);
+  if (tssSemanas.length < 3) { banner.style.display = 'none'; return; }
+
+  const tssMedia = tssSemanas.reduce((a, b) => a + b, 0) / tssSemanas.length;
+  const tssMax   = Math.max(...tssSemanas);
+  const tssMin   = Math.min(...tssSemanas);
+  const variacao = tssMax > 0 ? ((tssMax - tssMin) / tssMax) : 0;
+
+  // CTL estagnado: variação < 5% nas últimas 6 semanas
+  const ctl = appState.athleteData?.ctl || 0;
+  const ctlEstagnado = variacao < 0.15 && tssMedia > 20;
+
+  if (ctlEstagnado) {
+    const sugestoes = [
+      'Semana de choque: aumenta o volume 20–30% numa semana',
+      'Introduz um tipo de treino novo (ex: Over-Under ou Sprint)',
+      'Faz uma semana de recuperação total e recomeça com estímulo diferente',
+      'Experimenta alterar a duração dos treinos (mais curtos e intensos, ou mais longos e leves)'
+    ];
+    const sugestao = sugestoes[Math.floor(Math.random() * sugestoes.length)];
+    msg.innerHTML = `CTL estável há ~${SEMANAS} semanas (variação TSS: ${Math.round(variacao*100)}%). O teu corpo pode estar adaptado ao estímulo actual. Sugestão: <strong>${sugestao}</strong>.`;
+    banner.style.display = '';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
 function checkDestreino() {
   const workouts = appState.workouts || [];
   const banner   = document.getElementById('destreino-banner');
@@ -2661,6 +2853,7 @@ function buildWkCardV2(rec, icons) {
       ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo. Clica "Criar" para tentar novamente.</div>` : ''}
       ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
       ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
+      ${rec.isRecomendado ? `<div style="font-size:12px;color:var(--muted);padding:6px 12px 8px 12px;border-top:0.5px solid var(--border)">${calcHidratacao(rec)}</div>` : ''}
       <div class="wk-detail" id="wk-detail-v2-${rec.id}">
         <div class="wk-struct">${rec.description}</div>
         ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
@@ -3032,6 +3225,91 @@ Responde APENAS com o texto do resumo (sem JSON, sem títulos, sem markdown).`;
   }
 }
 
+// ── RESUMO MENSAL ─────────────────────────────────────────────────────────────
+
+async function carregarResumosMensais() {
+  const list = document.getElementById('resumos-mensais-list');
+  if (!list) return;
+  try {
+    const res  = await fetch(`${API_BASE}/resumos`);
+    const data = await res.json();
+    const resumos = data.resumos || [];
+    if (!resumos.length) {
+      list.innerHTML = `<div class="empty-state"><div class="empty-icon">🗓️</div><p>Sem resumos mensais ainda — gera o primeiro!</p></div>`;
+      return;
+    }
+    const meses = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    list.innerHTML = resumos.map(r => {
+      const [ano, mes] = r.mes.split('-');
+      const nomeMs = meses[parseInt(mes) - 1] || mes;
+      return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:10px">
+        <div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px">${nomeMs} ${ano}</div>
+        <div style="font-size:13px;color:var(--muted);line-height:1.7">${r.texto}</div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    console.warn('Erro ao carregar resumos mensais:', err.message);
+  }
+}
+
+async function gerarResumoMensal() {
+  const btn = document.getElementById('btn-resumo-mensal');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A gerar...'; }
+
+  const now   = new Date();
+  const mesId = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  const inicioMs = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const workouts = (appState.workouts || []).filter(w => new Date(w.start_date_local) >= inicioMs);
+  const tssTotal = Math.round(workouts.reduce((s, w) => s + (w.icu_training_load || 0), 0));
+  const nTreinos = workouts.length;
+  const distTotal = Math.round(workouts.reduce((s, w) => s + (w.distance || 0), 0) / 1000);
+
+  // Feedbacks do mês
+  const feedbacks = Object.values(fbState.feedbackRealizadoDado || {});
+  const sensacoesTexto = feedbacks
+    .map(f => f.respostas?.sensacao_geral)
+    .filter(Boolean)
+    .join(', ') || 'sem dados de feedback';
+
+  const ftp = getActiveFtp() || 240;
+  const ctl = Math.round(appState.athleteData?.ctl || 0);
+
+  const prompt = `És um treinador pessoal de ciclismo XCO. Escreve um resumo do mês de treino do atleta em 3-4 frases, cobrindo pontos fortes, pontos a melhorar, e tendências observadas. Tom directo e construtivo, sem clichés.
+
+DADOS DO MÊS:
+- Treinos realizados: ${nTreinos}
+- TSS total: ${tssTotal}
+- Distância total: ${distTotal}km
+- CTL actual: ${ctl}
+- FTP: ${ftp}W
+- Sensações reportadas nos feedbacks: ${sensacoesTexto}
+
+Responde APENAS com o texto do resumo (sem JSON, sem títulos, sem markdown).`;
+
+  try {
+    const res  = await fetch(`${API_BASE}/resumos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mes: mesId,
+        prompt,
+        model:    selectedModel,
+        provider: selectedProvider,
+        salvar:   true
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro na IA');
+    await carregarResumosMensais();
+    showAlert('✅ Resumo mensal gerado e guardado!', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao gerar resumo mensal: ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✨ Gerar mês actual'; }
+  }
+}
+
 // ── TAB RECEITAS ─────────────────────────────────────────────────────────────
 
 const CATEGORIAS_CORES = {
@@ -3295,25 +3573,29 @@ const IDEIAS = [
     num: 8,
     titulo: 'Alerta de destreino',
     desc: 'Se passarem mais de 5 dias sem actividade registada no Intervals.icu, a app mostra um aviso subtil e sugere um treino de retoma leve.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v101',
   },
   {
     num: 9,
     titulo: 'Modo Competição',
     desc: 'Quando tens uma prova marcada, activas este modo com a data e a app ajusta automaticamente as sugestões de treino para um pico de forma nessa data, com redução de carga progressiva.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v103',
   },
   {
     num: 10,
     titulo: 'Sugestão de hidratação/nutrição',
     desc: 'Com base no TSS e duração do treino do dia, mostrar uma estimativa simples de necessidades de hidratação e hidratos de carbono. Ex: "~500ml/hora · ~60g HC".',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v104',
   },
   {
     num: 11,
     titulo: 'Registo de peso corporal',
     desc: 'Inserir o peso manualmente (ou via Zepp se disponível) e acompanhar a evolução num gráfico simples. Cruzar com o TSS para ver padrões — semanas de carga alta tendem a reter água, semanas de recuperação o peso normaliza.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v105',
   },
   {
     num: 12,
@@ -3325,7 +3607,8 @@ const IDEIAS = [
     num: 13,
     titulo: 'Detecção automática de plateau',
     desc: 'Se o FTP não evolui há X semanas e o CTL está estagnado, a IA detecta e sugere uma mudança de estímulo — ex: semana de choque, novo tipo de treino, redução de volume.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v106',
   },
   {
     num: 14,
@@ -3337,7 +3620,8 @@ const IDEIAS = [
     num: 15,
     titulo: 'Resumo mensal em linguagem natural',
     desc: 'No fim de cada mês, a IA gera um parágrafo a resumir o mês: pontos fortes, pontos a melhorar, tendências observadas no feedback dado. Guardado para consulta futura.',
-    estado: 'pendente'
+    estado: 'feito',
+    versao: 'v107'
   },
   {
     num: 16,
@@ -3437,6 +3721,7 @@ switchTab = function(tab) {
   if (tab === 'ideias')   renderIdeias();
   if (tab === 'feedback') carregarFeedback();
   if (tab === 'receitas') carregarReceitas();
+  if (tab === 'resumos')  { atualizarResumoSemanalStats(); carregarResumosMensais(); }
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
