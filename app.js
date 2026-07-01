@@ -3373,6 +3373,11 @@ async function carregarEquipamento() {
       alertas.innerHTML = '';
     }
 
+    // Guardar para os botões de instalar/desinstalar acederem
+    appState.equipBikes      = bikes;
+    appState.equipComponents = components;
+    renderListaComponentes();
+
     // Lista por bicicleta
     list.innerHTML = bikes.map(bike => {
       const compsDaBike = components.filter(c =>
@@ -3385,9 +3390,28 @@ async function carregarEquipamento() {
             const label = TIPO_COMPONENTE_LABELS[c.type] || c.type;
             const status = c.status;
             const corStatus = status?.does_require_maintenance ? '#ef4444' : status?.will_require_maintenance ? '#fbbf24' : '#4ade80';
-            return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
-              <div style="font-size:12px;color:var(--ink)">${label} — ${c.name}</div>
-              <div style="width:8px;height:8px;border-radius:50%;background:${corStatus};flex-shrink:0"></div>
+            const kmComp = fmtKm(c.usage?.distance || 0);
+            const instalacao = (c.current_installations || []).find(inst => inst.bike_id === bike.id && inst.removed_at === '0001-01-01T00:00:00Z');
+            return `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div style="font-size:12px;color:var(--ink)">${label} — ${c.name}</div>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                  <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${kmComp}km</div>
+                  <div style="width:8px;height:8px;border-radius:50%;background:${corStatus}"></div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:6px">
+                <button onclick="toggleMudarBike('${c.id}')" style="background:var(--paper3);border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🔄 Mudar bike</button>
+                <button onclick="desinstalarComponente('${instalacao?.id}','${c.id}','${bike.id}','${instalacao?.added_at}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🗑 Desinstalar</button>
+              </div>
+              <div id="mudar-bike-${c.id}" style="display:none;margin-top:8px;padding:8px;background:var(--paper3);border-radius:8px">
+                <div style="font-size:10px;color:var(--muted);margin-bottom:6px">Instalar em:</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${bikes.filter(b => b.id !== bike.id).map(b =>
+                    `<button onclick="instalarComponente('${c.id}','${b.id}')" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">${b.name}</button>`
+                  ).join('')}
+                </div>
+              </div>
             </div>`;
           }).join('')
         : '<div style="font-size:12px;color:var(--muted);padding:6px 0">Sem componentes registados.</div>';
@@ -3403,6 +3427,131 @@ async function carregarEquipamento() {
 
   } catch (err) {
     list.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>Erro ao carregar equipamento: ${err.message}</p></div>`;
+  }
+}
+
+function renderListaComponentes() {
+  const list   = document.getElementById('componentes-list-full');
+  const filtro = document.getElementById('componentes-filtro')?.value || 'todos';
+  if (!list) return;
+
+  const components = appState.equipComponents || [];
+  const bikes       = appState.equipBikes || [];
+
+  let filtrados = components;
+  if (filtro === 'instalados') {
+    filtrados = components.filter(c => (c.current_installations || []).some(i => i.removed_at === '0001-01-01T00:00:00Z'));
+  } else if (filtro === 'nao_instalados') {
+    filtrados = components.filter(c => !(c.current_installations || []).some(i => i.removed_at === '0001-01-01T00:00:00Z'));
+  }
+
+  if (!filtrados.length) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">🔩</div><p>Sem componentes nesta categoria.</p></div>`;
+    return;
+  }
+
+  list.innerHTML = filtrados.map(c => {
+    const label = TIPO_COMPONENTE_LABELS[c.type] || c.type;
+    const kmComp = fmtKm(c.usage?.distance || 0);
+    const instalacao = (c.current_installations || []).find(i => i.removed_at === '0001-01-01T00:00:00Z');
+    const bikeName = instalacao ? (bikes.find(b => b.id === instalacao.bike_id)?.name || '—') : null;
+    const status = c.status;
+    const corStatus = status?.does_require_maintenance ? '#ef4444' : status?.will_require_maintenance ? '#fbbf24' : '#4ade80';
+
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div style="font-size:13px;font-weight:600;color:var(--ink)">${label} — ${c.name}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${kmComp}km ${bikeName ? `· instalado em ${bikeName}` : '· não instalado'}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+        <div style="width:8px;height:8px;border-radius:50%;background:${corStatus}"></div>
+        <button onclick="eliminarComponente('${c.id}','${c.name}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🗑</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function eliminarComponente(componentId, nome) {
+  if (!confirm(`Eliminar permanentemente o componente "${nome}"? Esta acção não pode ser desfeita.`)) return;
+  try {
+    const res  = await fetch(`${API_BASE}/probikegarage?action=delete&componentId=${componentId}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    showAlert(`✅ Componente "${nome}" eliminado.`, 'success');
+    await carregarEquipamento();
+  } catch (err) {
+    showAlert('❌ Erro ao eliminar: ' + err.message, 'error');
+  }
+}
+
+function abrirFormComponente() {
+  document.getElementById('componente-nome').value = '';
+  document.getElementById('componente-tipo').value = 'chain';
+  document.getElementById('componente-form-container').style.display = 'block';
+  document.getElementById('componente-nome').focus();
+}
+
+async function guardarComponente() {
+  const nome = document.getElementById('componente-nome').value.trim();
+  const tipo = document.getElementById('componente-tipo').value;
+  if (!nome) { showAlert('⚠️ O nome é obrigatório.', 'error'); return; }
+
+  try {
+    const res  = await fetch(`${API_BASE}/probikegarage?action=create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: nome, type: tipo })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    document.getElementById('componente-form-container').style.display = 'none';
+    showAlert(`✅ Componente "${nome}" criado!`, 'success');
+    await carregarEquipamento();
+  } catch (err) {
+    showAlert('❌ Erro ao criar componente: ' + err.message, 'error');
+  }
+}
+
+
+function toggleMudarBike(componentId) {
+  const div = document.getElementById(`mudar-bike-${componentId}`);
+  if (!div) return;
+  div.style.display = div.style.display === 'none' ? 'block' : 'none';
+}
+
+async function instalarComponente(componentId, bikeId) {
+  try {
+    const res  = await fetch(`${API_BASE}/probikegarage?action=install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ componentId, bikeId })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    showAlert('✅ Componente instalado!', 'success');
+    await carregarEquipamento();
+  } catch (err) {
+    showAlert('❌ Erro ao instalar: ' + err.message, 'error');
+  }
+}
+
+async function desinstalarComponente(installationId, componentId, bikeId, addedAt) {
+  if (!installationId || installationId === 'undefined') { showAlert('⚠️ Instalação não encontrada.', 'error'); return; }
+  if (!confirm('Desinstalar este componente?')) return;
+  try {
+    const res  = await fetch(`${API_BASE}/probikegarage?action=uninstall`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ installationId, componentId, bikeId, addedAt })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    showAlert('✅ Componente desinstalado!', 'success');
+    await carregarEquipamento();
+  } catch (err) {
+    showAlert('❌ Erro ao desinstalar: ' + err.message, 'error');
   }
 }
 

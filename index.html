@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v110 - Dashboard Inteligente</title>
+<title>Treino App v112 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v110</div>
+      <div class="header-title">TREINO <em>APP</em> v112</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1503,14 +1503,57 @@ footer {
   <div id="tab-equipamento" class="tab-panel">
     <div style="max-width:700px;margin:0 auto;padding:16px 0">
 
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:8px;flex-wrap:wrap">
         <div class="section-label" style="margin:0">🚲 Equipamento</div>
-        <button onclick="carregarEquipamento()" id="btn-refresh-equip" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">⟳ Actualizar</button>
+        <div style="display:flex;gap:8px">
+          <button onclick="abrirFormComponente()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">+ Novo componente</button>
+          <button onclick="carregarEquipamento()" id="btn-refresh-equip" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">⟳ Actualizar</button>
+        </div>
+      </div>
+
+      <!-- Formulário novo componente -->
+      <div id="componente-form-container" style="display:none;background:var(--paper2);border:1px solid var(--orange-brd);border-radius:12px;padding:16px;margin-bottom:20px">
+        <div style="font-size:14px;font-weight:600;margin-bottom:14px">Novo componente</div>
+        <div style="margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Nome</div>
+          <input id="componente-nome" type="text" placeholder="Ex: Corrente Shimano XT" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:14px;color:var(--ink);font-family:inherit">
+        </div>
+        <div style="margin-bottom:16px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Tipo</div>
+          <select id="componente-tipo" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:14px;color:var(--ink);font-family:inherit">
+            <option value="chain">⛓️ Corrente</option>
+            <option value="tyre">🛞 Pneu</option>
+            <option value="bottom-bracket">⚙️ Eixo Pedaleiro</option>
+            <option value="cassette">⚙️ Cassete</option>
+            <option value="chainring">⚙️ Coroa</option>
+            <option value="brake-pad">🛑 Pastilha de Travão</option>
+            <option value="fork">🔧 Suspensão Dianteira</option>
+            <option value="shock">🔧 Amortecedor</option>
+            <option value="bearing">⚙️ Rolamento</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button onclick="guardarComponente()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">💾 Criar</button>
+          <button onclick="document.getElementById('componente-form-container').style.display='none'" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;color:var(--muted);padding:10px 16px;font-size:14px;cursor:pointer;font-family:inherit">Cancelar</button>
+        </div>
       </div>
 
       <div id="equipamento-alertas" style="margin-bottom:16px"></div>
       <div id="equipamento-list">
         <div class="empty-state"><div class="empty-icon">🚲</div><p>A carregar equipamento do ProBikeGarage...</p></div>
+      </div>
+
+      <!-- Lista de componentes (todos, com filtro) -->
+      <div style="margin-top:24px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <div class="section-label" style="margin:0">Todos os componentes</div>
+          <select id="componentes-filtro" onchange="renderListaComponentes()" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ink);font-family:inherit">
+            <option value="todos">Todos</option>
+            <option value="instalados">Instalados</option>
+            <option value="nao_instalados">Não instalados</option>
+          </select>
+        </div>
+        <div id="componentes-list-full"></div>
       </div>
 
     </div>
@@ -1543,11 +1586,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v110 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v112 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v110"></script>
+<script src="app.js?v112"></script>
 </body>
 </html>
