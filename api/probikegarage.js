@@ -4,7 +4,7 @@ const API_BASE = 'https://api.probikegarage.com';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -130,6 +130,24 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     } catch (err) {
       return res.status(500).json({ error: 'Erro ao eliminar: ' + err.message });
+    }
+  }
+
+  if (req.method === 'PUT') {
+    const { intervalId } = req.query;
+    if (!intervalId) return res.status(400).json({ error: 'intervalId obrigatório.' });
+    const { title, type, value, repeat, notes } = req.body || {};
+    try {
+      const r = await fetch(`${API_BASE}/service-intervals/${intervalId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ title, type: type || 'distance', value, repeat: repeat !== false, notes: notes || '' })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      return res.status(200).json({ ok: true, interval: data });
+    } catch (err) {
+      return res.status(500).json({ error: 'Erro ao actualizar service interval: ' + err.message });
     }
   }
 

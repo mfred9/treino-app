@@ -3458,15 +3458,47 @@ function renderListaComponentes() {
     const status = c.status;
     const corStatus = status?.does_require_maintenance ? '#ef4444' : status?.will_require_maintenance ? '#fbbf24' : '#4ade80';
 
-    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center">
-      <div>
-        <div style="font-size:13px;font-weight:600;color:var(--ink)">${label} — ${c.name}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">${kmComp}km ${bikeName ? `· instalado em ${bikeName}` : '· não instalado'}</div>
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div>
+          <div style="font-size:13px;font-weight:600;color:var(--ink)">${label} — ${c.name}</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">${kmComp}km ${bikeName ? `· instalado em <strong>${bikeName}</strong>` : '· não instalado'}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <div style="width:8px;height:8px;border-radius:50%;background:${corStatus}"></div>
+          <button onclick="eliminarComponente('${c.id}','${c.name}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🗑</button>
+        </div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-        <div style="width:8px;height:8px;border-radius:50%;background:${corStatus}"></div>
-        <button onclick="eliminarComponente('${c.id}','${c.name}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🗑</button>
-      </div>
+      ${!bikeName ? `<div style="margin-bottom:8px">
+        <button onclick="toggleInstalarLista('${c.id}')" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">+ Instalar</button>
+        <div id="instalar-lista-${c.id}" style="display:none;margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+          ${bikes.map(b => `<button onclick="instalarComponente('${c.id}','${b.id}')" style="background:var(--paper3);border:1px solid var(--border2);border-radius:6px;color:var(--ink);padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">${b.name}</button>`).join('')}
+        </div>
+      </div>` : ''}
+      ${c.service_intervals?.length ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px">
+        ${c.service_intervals.map(si => {
+          const limiteKm = Math.round(si.value / 1000);
+          const pct = si.value > 0 ? Math.max(0, Math.round((1 - Math.abs(si.next) / si.value) * 100)) : 100;
+          const kmRestantes = Math.round(si.next / 1000);
+          const corPct = si.next < 0 ? '#ef4444' : pct <= 10 ? '#fbbf24' : '#4ade80';
+          return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <div style="font-size:11px;color:var(--muted)">${si.title} · a cada ${limiteKm}km</div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <div style="font-size:11px;color:${corPct};font-family:'JetBrains Mono',monospace">${si.next < 0 ? 'VENCIDO' : `${kmRestantes}km`}</div>
+              <button onclick="editarServiceInterval('${si.id}','${si.title}',${si.value})" style="background:var(--paper3);border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:2px 6px;font-size:10px;cursor:pointer;font-family:inherit">✏️</button>
+            </div>
+          </div>
+          <div id="form-si-${si.id}" style="display:none;background:var(--paper3);border-radius:8px;padding:8px;margin-bottom:6px">
+            <input id="si-title-${si.id}" type="text" value="${si.title}" style="width:100%;background:var(--paper2);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--ink);font-family:inherit;margin-bottom:6px">
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id="si-value-${si.id}" type="number" value="${limiteKm}" min="1" style="width:80px;background:var(--paper2);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--ink);font-family:inherit">
+              <span style="font-size:11px;color:var(--muted)">km</span>
+              <button onclick="guardarServiceInterval('${si.id}')" style="background:var(--orange);border:none;border-radius:6px;color:#fff;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">💾</button>
+              <button onclick="document.getElementById('form-si-${si.id}').style.display='none'" style="background:var(--paper2);border:1px solid var(--border);border-radius:6px;color:var(--muted);padding:5px 8px;font-size:11px;cursor:pointer">✕</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>` : ''}
     </div>`;
   }).join('');
 }
@@ -3514,6 +3546,38 @@ async function guardarComponente() {
   }
 }
 
+
+function toggleInstalarLista(componentId) {
+  const div = document.getElementById(`instalar-lista-${componentId}`);
+  if (!div) return;
+  div.style.display = div.style.display === 'none' ? 'flex' : 'none';
+}
+
+function editarServiceInterval(intervalId, titulo, valorMetros) {
+  const form = document.getElementById(`form-si-${intervalId}`);
+  if (!form) return;
+  form.style.display = form.style.display === 'none' ? 'block' : 'none';
+}
+
+async function guardarServiceInterval(intervalId) {
+  const titulo = document.getElementById(`si-title-${intervalId}`)?.value.trim();
+  const km     = parseInt(document.getElementById(`si-value-${intervalId}`)?.value);
+  if (!titulo || !km || km < 1) { showAlert('⚠️ Título e km obrigatórios.', 'error'); return; }
+
+  try {
+    const res = await fetch(`${API_BASE}/probikegarage?intervalId=${intervalId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: titulo, type: 'distance', value: km * 1000, repeat: true, notes: '' })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
+    showAlert('✅ Service interval actualizado!', 'success');
+    await carregarEquipamento();
+  } catch (err) {
+    showAlert('❌ Erro ao actualizar: ' + err.message, 'error');
+  }
+}
 
 function toggleMudarBike(componentId) {
   const div = document.getElementById(`mudar-bike-${componentId}`);
