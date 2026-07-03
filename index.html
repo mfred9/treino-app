@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v113 - Dashboard Inteligente</title>
+<title>Treino App v115 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v113</div>
+      <div class="header-title">TREINO <em>APP</em> v115</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -912,7 +912,7 @@ footer {
 <nav class="tab-nav">
   <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
-  <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias</button>
+  <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias / Prova</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
   <button class="tab-btn" onclick="switchTab('receitas')">🍽️ Receitas</button>
   <button class="tab-btn" onclick="switchTab('resumos')">📅 Resumos</button>
@@ -956,25 +956,27 @@ footer {
     </div>
   </div>
 
-  <!-- Banner Modo Competição — aparece quando activo -->
+  <!-- Banner Prova — aparece quando há prova activa -->
   <div id="competicao-banner" style="display:none;background:rgba(232,93,4,0.08);border:1px solid rgba(232,93,4,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:10px">
       <div style="font-size:20px;flex-shrink:0">🏆</div>
       <div style="flex:1">
-        <div style="font-size:13px;font-weight:600;color:var(--orange);margin-bottom:2px" id="competicao-titulo">Modo Competição</div>
+        <div style="font-size:13px;font-weight:600;color:var(--orange);margin-bottom:2px" id="competicao-titulo">Prova</div>
         <div style="font-size:12px;color:var(--muted)" id="competicao-msg"></div>
       </div>
-      <button onclick="desactivarModoCompeticao()" style="background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:4px 8px;font-size:11px;cursor:pointer;font-family:inherit;flex-shrink:0">✕ Desactivar</button>
+      <button onclick="switchTab('plan7')" style="background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:4px 8px;font-size:11px;cursor:pointer;font-family:inherit;flex-shrink:0">Ver plano</button>
     </div>
   </div>
 
-  <!-- Activar Modo Competição (oculto por defeito, aparece quando não há prova definida) -->
-  <div id="competicao-setup" style="display:none;background:var(--paper2);border:1px solid var(--border2);border-radius:10px;padding:12px 16px;margin-bottom:14px">
-    <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:10px">🏆 Modo Competição</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input type="text" id="competicao-nome" placeholder="Nome da prova" style="flex:1;min-width:140px;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit">
-      <input type="date" id="competicao-data" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
-      <button onclick="activarModoCompeticao()" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">Activar</button>
+  <!-- Banner Equipamento — aparece quando há manutenção vencida -->
+  <div id="equipamento-banner" style="display:none;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+    <div style="display:flex;align-items:flex-start;gap:10px">
+      <div style="font-size:20px;flex-shrink:0">🔧</div>
+      <div style="flex:1">
+        <div style="font-size:13px;font-weight:600;color:#ef4444;margin-bottom:4px">Manutenção de Equipamento</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.65" id="equipamento-banner-msg"></div>
+      </div>
+      <button onclick="switchTab('equipamento')" style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);border-radius:6px;color:#ef4444;padding:4px 8px;font-size:11px;cursor:pointer;font-family:inherit;flex-shrink:0">Ver</button>
     </div>
   </div>
 
@@ -1030,7 +1032,6 @@ footer {
           </select>
           <select id="duration-select-v2" style="display:none"></select>
           <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
-          <button onclick="toggleSetupCompeticao()" id="btn-competicao" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:8px;color:var(--orange);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">🏆 Prova</button>
         </div>
 
         <!-- Barra de progresso IA -->
@@ -1172,6 +1173,66 @@ footer {
           <div style="font-size:14px">Clica em "Analisar e gerar plano" para criar o teu plano de 7 dias</div>
         </div>
       </div>
+
+
+    <!-- ══ SECÇÃO PROVA ══ -->
+    <div style="border-top:2px solid var(--border2);margin-top:28px;padding-top:24px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
+        <div class="section-label" style="margin:0">🏆 Preparação para Prova</div>
+        <button id="btn-limpar-prova" onclick="limparProva()" style="display:none;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px;color:#ef4444;padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit">✕ Limpar prova</button>
+      </div>
+
+      <!-- Formulário prova -->
+      <div id="prova-form" style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:16px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Nome da prova</div>
+            <input id="prova-nome" type="text" placeholder="Ex: Taça de Portugal XCO" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Data</div>
+            <input id="prova-data" type="date" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Distância (km)</div>
+            <input id="prova-distancia" type="number" min="1" placeholder="Ex: 25" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Desnível (m)</div>
+            <input id="prova-desnivel" type="number" min="0" placeholder="Ex: 800" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Dificuldade</div>
+            <select id="prova-dificuldade" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+              <option value="1">⭐ Fácil</option>
+              <option value="2">⭐⭐ Moderada</option>
+              <option value="3" selected>⭐⭐⭐ Difícil</option>
+              <option value="4">⭐⭐⭐⭐ Muito difícil</option>
+              <option value="5">⭐⭐⭐⭐⭐ Extrema</option>
+            </select>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Tipo</div>
+            <select id="prova-tipo" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+              <option value="xco">XCO (cross-country olímpico)</option>
+              <option value="resistencia">Resistência (circuito em loop)</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="gerarPlanoProva()" id="btn-gerar-plano-prova" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">🏆 Guardar e gerar plano</button>
+      </div>
+
+      <!-- Plano gerado -->
+      <div id="prova-plano-container" style="display:none">
+        <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <div id="prova-info-resumo" style="font-size:13px;color:var(--muted)"></div>
+            <button onclick="gerarPlanoProva()" style="background:var(--orange-dim);border:1px solid var(--orange-brd);border-radius:6px;color:var(--orange);padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">↻ Regenerar</button>
+          </div>
+          <div id="prova-plano-texto" style="font-size:13px;color:var(--ink);line-height:1.8;white-space:pre-wrap"></div>
+        </div>
+      </div>
+    </div>
 
     </div>
   </div>
@@ -1586,11 +1647,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v113 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v115 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v113"></script>
+<script src="app.js?v115"></script>
 </body>
 </html>

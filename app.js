@@ -846,8 +846,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderWeeklyHeaderFromState();
   checkOverreaching();
   checkDestreino();
-  checkModoCompeticao();
   checkPlateau();
+  carregarProva();
   if ((appState.recommendationsV2||[]).length) updateRecommendationsUIV2();
   updateLastSyncUI();
 
@@ -2245,7 +2245,7 @@ async function generatePlan7() {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        athleteData:    {...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao()},
+        athleteData:    {...(appState.athleteData||{}), ftp},
         recentWorkouts: getWorkoutsWithCorrections(),
         duration:       dur,
         model:          selectedModel,
@@ -2464,7 +2464,7 @@ async function runPostTrainingAnalysis() {
       body: JSON.stringify({
         executedWorkout: latest,
         plannedWorkout:  planned,
-        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp(), contextoCompeticao: getContextoCompeticao()},
+        athleteData:     {...(appState.athleteData||{}), ftp: getActiveFtp()},
         model:           selectedModel,
         provider:        selectedProvider
       })
@@ -2634,7 +2634,7 @@ async function analyzeAndRecommendV2() {
 
     // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
     setProgress(1, 2, 'A calcular rascunhos locais...');
-    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() }, duration, tipos: outrosTipos, modo: 'drafts' };
+    const bodyDrafts = { athleteData: { ...(appState.athleteData||{}), ftp }, duration, tipos: outrosTipos, modo: 'drafts' };
     console.log('[DIAGNÓSTICO] Enviando para drafts:', JSON.stringify(bodyDrafts));
     const controllerDrafts = new AbortController();
     const timeoutDrafts = setTimeout(() => controllerDrafts.abort(), 15000); // 15s — modo drafts é local, não devia demorar
@@ -2674,7 +2674,7 @@ async function analyzeAndRecommendV2() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          athleteData:    { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() },
+          athleteData:    { ...(appState.athleteData||{}), ftp },
           recentWorkouts: getWorkoutsWithCorrections(),
           duration,
           model:         selectedModel,
@@ -2742,7 +2742,7 @@ async function criarTreinoV2(tipo, btnEl) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        athleteData:    { ...(appState.athleteData||{}), ftp, contextoCompeticao: getContextoCompeticao() },
+        athleteData:    { ...(appState.athleteData||{}), ftp },
         recentWorkouts: getWorkoutsWithCorrections(),
         duration,
         model:         selectedModel,
@@ -3051,86 +3051,132 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
 // ═══════════════════════════════════════════════════════════════════════════
 // ── MODO COMPETIÇÃO ───────────────────────────────────────────────────────────
 
-function checkModoCompeticao() {
-  const prova = appState.modoCompeticao;
-  const banner = document.getElementById('competicao-banner');
-  const setup  = document.getElementById('competicao-setup');
-  if (!banner || !setup) return;
 
-  if (!prova?.data) {
-    banner.style.display = 'none';
-    return;
-  }
+// ── PROVA ─────────────────────────────────────────────────────────────────────
 
-  const hoje    = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  const dataProva = new Date(prova.data + 'T00:00:00');
-  const diasRestantes = Math.ceil((dataProva - hoje) / 86400000);
-
-  if (diasRestantes < 0) {
-    // Prova já passou — limpar
-    delete appState.modoCompeticao;
-    saveState();
-    banner.style.display = 'none';
-    return;
-  }
-
-  const elTitulo = document.getElementById('competicao-titulo');
-  const elMsg    = document.getElementById('competicao-msg');
-  if (elTitulo) elTitulo.textContent = `🏆 ${prova.nome || 'Modo Competição'}`;
-  if (elMsg) {
-    if (diasRestantes === 0) elMsg.textContent = 'A prova é HOJE! Boa sorte! 💪';
-    else if (diasRestantes === 1) elMsg.textContent = 'A prova é AMANHÃ — foca no descanso e activação leve.';
-    else elMsg.textContent = `Faltam ${diasRestantes} dias para a prova. Os treinos são ajustados para pico de forma.`;
-  }
-  banner.style.display = '';
-  setup.style.display  = 'none';
-}
-
-function toggleSetupCompeticao() {
-  const setup = document.getElementById('competicao-setup');
-  if (!setup) return;
-  const visivel = setup.style.display !== 'none';
-  setup.style.display = visivel ? 'none' : '';
-  if (!visivel) {
-    const prova = appState.modoCompeticao;
-    if (prova?.nome) document.getElementById('competicao-nome').value = prova.nome;
-    if (prova?.data) document.getElementById('competicao-data').value = prova.data;
+async function carregarProva() {
+  try {
+    const res  = await fetch(`${API_BASE}/prova`);
+    const data = await res.json();
+    if (data.prova) {
+      preencherFormProva(data.prova);
+      if (data.plano) mostrarPlanoProva(data.prova, data.plano);
+      checkProvaBanner(data.prova);
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar prova:', err.message);
   }
 }
 
-function activarModoCompeticao() {
-  const nome = document.getElementById('competicao-nome')?.value.trim();
-  const data = document.getElementById('competicao-data')?.value;
-  if (!data) { showAlert('⚠️ Define a data da prova.', 'error'); return; }
-
-  appState.modoCompeticao = { nome: nome || 'Prova', data };
-  saveState();
-  document.getElementById('competicao-setup').style.display = 'none';
-  checkModoCompeticao();
-  showAlert(`✅ Modo Competição activado — ${nome || 'Prova'} em ${new Date(data + 'T00:00:00').toLocaleDateString('pt-PT')}.`, 'success');
+function preencherFormProva(prova) {
+  document.getElementById('prova-nome').value       = prova.nome       || '';
+  document.getElementById('prova-data').value       = prova.data       || '';
+  document.getElementById('prova-distancia').value  = prova.distancia  || '';
+  document.getElementById('prova-desnivel').value   = prova.desnivel   || '';
+  document.getElementById('prova-dificuldade').value = prova.dificuldade || '3';
+  document.getElementById('prova-tipo').value       = prova.tipo       || 'xco';
+  const btnLimpar = document.getElementById('btn-limpar-prova');
+  if (btnLimpar) btnLimpar.style.display = '';
 }
 
-function desactivarModoCompeticao() {
-  delete appState.modoCompeticao;
-  saveState();
-  const banner = document.getElementById('competicao-banner');
-  if (banner) banner.style.display = 'none';
-  showAlert('Modo Competição desactivado.', 'success');
-}
+function mostrarPlanoProva(prova, plano) {
+  const container = document.getElementById('prova-plano-container');
+  const resumo    = document.getElementById('prova-info-resumo');
+  const texto     = document.getElementById('prova-plano-texto');
+  if (!container || !resumo || !texto) return;
 
-function getContextoCompeticao() {
-  const prova = appState.modoCompeticao;
-  if (!prova?.data) return '';
   const hoje = new Date(); hoje.setHours(0,0,0,0);
   const dataProva = new Date(prova.data + 'T00:00:00');
   const dias = Math.ceil((dataProva - hoje) / 86400000);
-  if (dias < 0) return '';
-  const fase = dias <= 3 ? 'TAPERING FINAL — treinos muito leves, foco em activação'
-    : dias <= 7 ? 'TAPERING — reduzir volume, manter alguma intensidade'
-    : dias <= 14 ? 'PRÉ-COMPETIÇÃO — semana de carga moderada, sem exageros'
-    : 'PREPARAÇÃO — continuar treinos normais orientados para a prova';
-  return `\nMODO COMPETIÇÃO ACTIVO: Prova "${prova.nome}" em ${dias} dias (${new Date(prova.data + 'T00:00:00').toLocaleDateString('pt-PT')}). Fase: ${fase}.`;
+  const semanas = Math.ceil(dias / 7);
+
+  resumo.innerHTML = `<strong>${prova.nome}</strong> · ${dataProva.toLocaleDateString('pt-PT')} · ${dias > 0 ? `${dias} dias (${semanas} semanas)` : 'Prova passada'} · Fases: ${plano.fases || '—'}`;
+  texto.textContent = plano.texto || '';
+  container.style.display = 'block';
+}
+
+function checkProvaBanner(prova) {
+  const banner = document.getElementById('competicao-banner');
+  const msg    = document.getElementById('competicao-msg');
+  const titulo = document.getElementById('competicao-titulo');
+  if (!banner || !msg) return;
+  if (!prova?.data) { banner.style.display = 'none'; return; }
+
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const dataProva = new Date(prova.data + 'T00:00:00');
+  const dias = Math.ceil((dataProva - hoje) / 86400000);
+
+  if (dias < 0) { banner.style.display = 'none'; return; }
+
+  if (titulo) titulo.textContent = `🏆 ${prova.nome || 'Prova'}`;
+  if (dias === 0) msg.textContent = 'A prova é HOJE! Boa sorte! 💪';
+  else if (dias === 1) msg.textContent = 'A prova é AMANHÃ — foca no descanso e activação leve.';
+  else msg.textContent = `Faltam ${dias} dias para a prova.`;
+  banner.style.display = '';
+}
+
+async function gerarPlanoProva() {
+  const nome       = document.getElementById('prova-nome').value.trim();
+  const data       = document.getElementById('prova-data').value;
+  const distancia  = parseInt(document.getElementById('prova-distancia').value);
+  const desnivel   = parseInt(document.getElementById('prova-desnivel').value);
+  const dificuldade = document.getElementById('prova-dificuldade').value;
+  const tipo       = document.getElementById('prova-tipo').value;
+
+  if (!nome || !data || !distancia) {
+    showAlert('⚠️ Nome, data e distância são obrigatórios.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btn-gerar-plano-prova');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A gerar plano...'; }
+
+  const prova = {
+    nome, data, distancia, desnivel: desnivel || 0,
+    dificuldade, tipo,
+    ftp: getActiveFtp() || 240,
+    ctl: Math.round(appState.athleteData?.ctl || 50),
+    tsb: Math.round((appState.athleteData?.ctl || 0) - (appState.athleteData?.atl || 0)),
+    criadoEm: new Date().toISOString()
+  };
+
+  try {
+    const res  = await fetch(`${API_BASE}/prova`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prova, gerarPlano: true, model: selectedModel, provider: selectedProvider })
+    });
+    const data2 = await res.json();
+    if (!res.ok || data2.error) throw new Error(data2.error || 'Erro na IA');
+
+    preencherFormProva(prova);
+    mostrarPlanoProva(prova, data2.plano);
+    checkProvaBanner(prova);
+    showAlert('✅ Plano de preparação gerado!', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao gerar plano: ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🏆 Guardar e gerar plano'; }
+  }
+}
+
+async function limparProva() {
+  if (!confirm('Apagar prova e plano de preparação?')) return;
+  try {
+    await fetch(`${API_BASE}/prova`, { method: 'DELETE' });
+    document.getElementById('prova-nome').value = '';
+    document.getElementById('prova-data').value = '';
+    document.getElementById('prova-distancia').value = '';
+    document.getElementById('prova-desnivel').value = '';
+    document.getElementById('prova-plano-container').style.display = 'none';
+    const btnLimpar = document.getElementById('btn-limpar-prova');
+    if (btnLimpar) btnLimpar.style.display = 'none';
+    const banner = document.getElementById('competicao-banner');
+    if (banner) banner.style.display = 'none';
+    showAlert('✅ Prova e plano apagados.', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao limpar: ' + err.message, 'error');
+  }
 }
 
 // ── RESUMO SEMANAL ────────────────────────────────────────────────────────────
@@ -3377,6 +3423,7 @@ async function carregarEquipamento() {
     appState.equipBikes      = bikes;
     appState.equipComponents = components;
     renderListaComponentes();
+    checkEquipamentoBanner();
 
     // Lista por bicicleta
     list.innerHTML = bikes.map(bike => {
@@ -3428,6 +3475,26 @@ async function carregarEquipamento() {
   } catch (err) {
     list.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>Erro ao carregar equipamento: ${err.message}</p></div>`;
   }
+}
+
+function checkEquipamentoBanner() {
+  const banner = document.getElementById('equipamento-banner');
+  const msg    = document.getElementById('equipamento-banner-msg');
+  if (!banner || !msg) return;
+
+  const components = appState.equipComponents || [];
+
+  // Só componentes instalados com manutenção vencida
+  const vencidos = components.filter(c => {
+    const instalado = (c.current_installations || []).some(i => i.removed_at === '0001-01-01T00:00:00Z');
+    return instalado && c.status?.does_require_maintenance;
+  });
+
+  if (!vencidos.length) { banner.style.display = 'none'; return; }
+
+  const nomes = vencidos.map(c => `<strong>${c.name}</strong>`).join(', ');
+  msg.innerHTML = `${vencidos.length === 1 ? 'O componente' : 'Os componentes'} ${nomes} ${vencidos.length === 1 ? 'precisa' : 'precisam'} de manutenção — limite de km ultrapassado.`;
+  banner.style.display = '';
 }
 
 function renderListaComponentes() {
@@ -3484,7 +3551,7 @@ function renderListaComponentes() {
           return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
             <div style="font-size:11px;color:var(--muted)">${si.title} · a cada ${limiteKm}km</div>
             <div style="display:flex;align-items:center;gap:8px">
-              <div style="font-size:11px;color:${corPct};font-family:'JetBrains Mono',monospace">${si.next < 0 ? 'VENCIDO' : `${kmRestantes}km`}</div>
+              <div style="font-size:11px;color:${corPct};font-family:'JetBrains Mono',monospace">${si.next < 0 ? '⚠️ Atenção' : `${kmRestantes}km`}</div>
               <button onclick="editarServiceInterval('${si.id}','${si.title}',${si.value})" style="background:var(--paper3);border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:2px 6px;font-size:10px;cursor:pointer;font-family:inherit">✏️</button>
             </div>
           </div>
@@ -4031,6 +4098,7 @@ switchTab = function(tab) {
   if (tab === 'ideias')   renderIdeias();
   if (tab === 'feedback') carregarFeedback();
   if (tab === 'receitas') carregarReceitas();
+  if (tab === 'plan7')    carregarProva();
   if (tab === 'resumos')  { atualizarResumoSemanalStats(); carregarResumosMensais(); }
   if (tab === 'equipamento') carregarEquipamento();
 };
