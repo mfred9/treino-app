@@ -43,7 +43,7 @@ let appState = {
 // ── API Dashboard ─────────────────────────────────────────────────────────────
 async function loadApiCounters() {
   try {
-    const res  = await fetch(`${API_BASE}/ai-counter`, {
+    const res  = await fetch(`${API_BASE}/utils`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get' })
@@ -59,7 +59,7 @@ async function loadApiCounters() {
 
 async function incrementApiCounter(model) {
   try {
-    await fetch(`${API_BASE}/ai-counter`, {
+    await fetch(`${API_BASE}/utils`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'increment', model })
@@ -442,7 +442,7 @@ function getWorkoutsWithCorrections() {
 
 async function loadHrCorrections() {
   try {
-    const res  = await fetch(`${API_BASE}/hr-correction`);
+    const res  = await fetch(`${API_BASE}/utils?recurso=hr`);
     const data = await res.json();
     appState.hrCorrections = data.corrections || {};
     updateHistoryUI();
@@ -495,14 +495,14 @@ async function confirmHrEdit(e, activityId, field, label) {
   if (!val) {
     delete corrActual[field];
     if (!Object.keys(corrActual).filter(k => k !== 'activityId' && k !== 'savedAt').length) {
-      await fetch(`${API_BASE}/hr-correction`, {
+      await fetch(`${API_BASE}/utils?recurso=hr`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activityId })
       });
       delete corrections[activityId];
     } else {
-      await fetch(`${API_BASE}/hr-correction`, {
+      await fetch(`${API_BASE}/utils?recurso=hr`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activityId, ...corrActual })
@@ -523,7 +523,7 @@ async function confirmHrEdit(e, activityId, field, label) {
 
   const payload = { activityId, ...corrActual, [field]: num };
   try {
-    const res = await fetch(`${API_BASE}/hr-correction`, {
+    const res = await fetch(`${API_BASE}/utils?recurso=hr`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -549,14 +549,14 @@ async function cancelHrEdit(e, btn, activityId, field) {
     const corrActual  = corrections[activityId] || {};
     delete corrActual[field];
     if (!Object.keys(corrActual).filter(k => k !== 'activityId' && k !== 'savedAt').length) {
-      await fetch(`${API_BASE}/hr-correction`, {
+      await fetch(`${API_BASE}/utils?recurso=hr`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activityId })
       });
       delete corrections[activityId];
     } else {
-      await fetch(`${API_BASE}/hr-correction`, {
+      await fetch(`${API_BASE}/utils?recurso=hr`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activityId, ...corrActual })
@@ -1511,7 +1511,7 @@ function renderCalendar() {
 async function renderAiHistory() {
   const container = document.getElementById('feat-ai-history');
   try {
-    const res  = await fetch(`${API_BASE}/ai-counter`, {
+    const res  = await fetch(`${API_BASE}/utils`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get_history' })
@@ -1541,7 +1541,7 @@ async function renderAiHistory() {
 // Guardar análise no Redis após gerar recomendações
 async function saveAnalysisToHistory(analise, athleteData, model) {
   try {
-    await fetch(`${API_BASE}/ai-counter`, {
+    await fetch(`${API_BASE}/utils`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -3056,7 +3056,7 @@ Sê directo e específico. Usa os dados concretos na tua análise.`;
 
 async function carregarProva() {
   try {
-    const res  = await fetch(`${API_BASE}/prova`);
+    const res  = await fetch(`${API_BASE}/receitas?recurso=prova`);
     const data = await res.json();
     if (data.prova) {
       preencherFormProva(data.prova);
@@ -3141,10 +3141,10 @@ async function gerarPlanoProva() {
   };
 
   try {
-    const res  = await fetch(`${API_BASE}/prova`, {
+    const res  = await fetch(`${API_BASE}/receitas?recurso=prova`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prova, gerarPlano: true, model: selectedModel, provider: selectedProvider })
+      body: JSON.stringify({ modo: 'prova', prova, gerarPlano: true, model: selectedModel, provider: selectedProvider })
     });
     const data2 = await res.json();
     if (!res.ok || data2.error) throw new Error(data2.error || 'Erro na IA');
@@ -3163,7 +3163,7 @@ async function gerarPlanoProva() {
 async function limparProva() {
   if (!confirm('Apagar prova e plano de preparação?')) return;
   try {
-    await fetch(`${API_BASE}/prova`, { method: 'DELETE' });
+    await fetch(`${API_BASE}/receitas?recurso=prova`, { method: 'DELETE' });
     document.getElementById('prova-nome').value = '';
     document.getElementById('prova-data').value = '';
     document.getElementById('prova-distancia').value = '';
