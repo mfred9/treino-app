@@ -3439,6 +3439,29 @@ async function carregarEquipamento() {
             const corStatus = status?.does_require_maintenance ? '#ef4444' : status?.will_require_maintenance ? '#fbbf24' : '#4ade80';
             const kmComp = fmtKm(c.usage?.distance || 0);
             const instalacao = (c.current_installations || []).find(inst => inst.bike_id === bike.id && inst.removed_at === '0001-01-01T00:00:00Z');
+
+            const serviceHtml = c.service_intervals?.length ? c.service_intervals.map(si => {
+              const limiteKm  = Math.round(si.value / 1000);
+              const kmRestantes = Math.round(si.next / 1000);
+              const corPct    = si.next < 0 ? '#ef4444' : (c.status?.next_maintenance_percent <= 10 ? '#fbbf24' : '#4ade80');
+              return `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+                <div style="font-size:10px;color:var(--muted)">${si.title} · a cada ${limiteKm}km</div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <div style="font-size:10px;color:${corPct};font-family:'JetBrains Mono',monospace">${si.next < 0 ? '⚠️ Atenção' : `${kmRestantes}km`}</div>
+                  <button onclick="editarServiceInterval('${si.id}','${si.title}',${si.value})" style="background:var(--paper3);border:1px solid var(--border2);border-radius:4px;color:var(--muted);padding:1px 5px;font-size:10px;cursor:pointer">✏️</button>
+                </div>
+              </div>
+              <div id="form-si-${si.id}" style="display:none;background:var(--paper3);border-radius:8px;padding:8px;margin-top:4px">
+                <input id="si-title-${si.id}" type="text" value="${si.title}" style="width:100%;background:var(--paper2);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--ink);font-family:inherit;margin-bottom:6px">
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input id="si-value-${si.id}" type="number" value="${limiteKm}" min="1" style="width:80px;background:var(--paper2);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--ink);font-family:inherit">
+                  <span style="font-size:11px;color:var(--muted)">km</span>
+                  <button onclick="guardarServiceInterval('${si.id}')" style="background:var(--orange);border:none;border-radius:6px;color:#fff;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">💾</button>
+                  <button onclick="document.getElementById('form-si-${si.id}').style.display='none'" style="background:var(--paper2);border:1px solid var(--border);border-radius:6px;color:var(--muted);padding:5px 8px;font-size:11px;cursor:pointer">✕</button>
+                </div>
+              </div>`;
+            }).join('') : '';
+
             return `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <div style="font-size:12px;color:var(--ink)">${label} — ${c.name}</div>
@@ -3447,6 +3470,7 @@ async function carregarEquipamento() {
                   <div style="width:8px;height:8px;border-radius:50%;background:${corStatus}"></div>
                 </div>
               </div>
+              ${serviceHtml}
               <div style="display:flex;gap:6px;margin-top:6px">
                 <button onclick="toggleMudarBike('${c.id}')" style="background:var(--paper3);border:1px solid var(--border2);border-radius:6px;color:var(--muted);padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🔄 Mudar bike</button>
                 <button onclick="desinstalarComponente('${instalacao?.id}','${c.id}','${bike.id}','${instalacao?.added_at}')" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:6px;color:#ef4444;padding:3px 8px;font-size:10px;cursor:pointer;font-family:inherit">🗑 Desinstalar</button>
