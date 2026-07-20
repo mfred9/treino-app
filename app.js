@@ -790,7 +790,7 @@ async function downloadZWO(workoutId) {
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  a.download = `${todayPrefix()}_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  a.download = `${todayPrefix()}_${workout.title.replace(/\s+/g,'-')}-${workout.duration}min-${workout.power}W.zwo`;
   document.body.appendChild(a);
   a.click();
   URL.revokeObjectURL(url);
@@ -2604,6 +2604,15 @@ async function analyzeAndRecommendV2() {
   const duration = parseInt(document.getElementById('duration-select').value);
   btn.disabled   = true;
 
+  // Auto-sync antes de gerar — garante dados actualizados do Intervals.icu
+  try {
+    btn.textContent = '⟳ A sincronizar...';
+    await fetchIntervalsData();
+  } catch(e) {
+    console.warn('Auto-sync falhou, continuando com dados em cache:', e.message);
+  }
+  btn.textContent = '🧠 Treinos';
+
   const progressBar   = document.getElementById('ai-progress-bar-v2');
   const progressLabel = document.getElementById('ai-progress-label-v2');
   const progressStep  = document.getElementById('ai-progress-step-v2');
@@ -2886,7 +2895,7 @@ function downloadZWOV2(workoutId) {
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  a.download = `${todayPrefix()}_v2_${workout.title.replace(/[^a-z0-9]/gi,'_')}.zwo`;
+  a.download = `${todayPrefix()}_${workout.title.replace(/\s+/g,'-')}-${workout.duration}min-${workout.power}W.zwo`;
   document.body.appendChild(a);
   a.click();
   URL.revokeObjectURL(url);

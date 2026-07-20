@@ -137,7 +137,7 @@ export default async function handler(req, res) {
         intensity:     avgInt,
         rawIntervals:  intervals,
         zwoContent,
-        zwoName:       `${day.dia}_7_${sanitized.tipo.replace(/\s+/g, '_')}_FTP${ftp}W.zwo`
+        zwoName:       `${day.dia}_7_${sanitized.tipo.replace(/\s+/g, '_')}-${total}min-${ftp}W.zwo`
       };
     });
 
