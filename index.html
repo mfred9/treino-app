@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v118 - Dashboard Inteligente</title>
+<title>Treino App v119 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -843,7 +843,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v118</div>
+      <div class="header-title">TREINO <em>APP</em> v119</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1032,6 +1032,10 @@ footer {
           </select>
           <select id="duration-select-v2" style="display:none"></select>
           <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none">
+            <input type="checkbox" id="chk-sono" onchange="localStorage.setItem('usarSono', this.checked)" style="width:14px;height:14px;accent-color:var(--orange);cursor:pointer">
+            😴 Sono
+          </label>
         </div>
 
         <!-- Barra de progresso IA -->
@@ -1647,11 +1651,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v118 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v119 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v118"></script>
+<script src="app.js?v119"></script>
 </body>
 </html>

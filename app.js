@@ -831,6 +831,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (appState.selectedDuration)
     document.getElementById('duration-select').value = appState.selectedDuration;
 
+  // Restaurar estado da checkbox Sono
+  const chkSono = document.getElementById('chk-sono');
+  if (chkSono) chkSono.checked = localStorage.getItem('usarSono') === 'true';
+
   syncFtpToInput();
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
   if (appState.analise)     updateAnaliseUI();
@@ -2688,7 +2692,7 @@ async function analyzeAndRecommendV2() {
           duration,
           model:         selectedModel,
           provider:      selectedProvider,
-          wellnessData:  appState.wellnessData || null,
+          wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
           tipoUnico:     tipoRecomendado
         }),
         signal: controllerRec.signal
@@ -2756,7 +2760,7 @@ async function criarTreinoV2(tipo, btnEl) {
         duration,
         model:         selectedModel,
         provider:      selectedProvider,
-        wellnessData:  appState.wellnessData || null,
+        wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
         tipoUnico:     tipo
       })
     });
