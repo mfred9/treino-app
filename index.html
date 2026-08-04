@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v119 - Dashboard Inteligente</title>
+<title>Treino App v120 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -729,6 +729,17 @@ canvas.feat-chart { width: 100% !important; }
   color: var(--orange);
 }
 
+.corrida-dia-label {
+  display:flex;align-items:center;gap:5px;
+  background:var(--paper2);border:1px solid var(--border2);
+  border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;
+  cursor:pointer;user-select:none;transition:all 0.15s;color:var(--muted);
+}
+.corrida-dia-label:has(input:checked) {
+  background:var(--orange-dim);border-color:var(--orange-brd);color:var(--orange);
+}
+.corrida-dia-label input { display:none; }
+
 footer {
   text-align: center; padding: 1.5rem 1rem;
   border-top: 0.5px solid var(--border);
@@ -843,7 +854,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v119</div>
+      <div class="header-title">TREINO <em>APP</em> v120</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -917,6 +928,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('receitas')">🍽️ Receitas</button>
   <button class="tab-btn" onclick="switchTab('resumos')">📅 Resumos</button>
   <button class="tab-btn" onclick="switchTab('equipamento')">🚲 Equipamento</button>
+  <button class="tab-btn" onclick="switchTab('corrida')">🏃 Corrida</button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -1624,6 +1636,81 @@ footer {
     </div>
   </div> <!-- /tab-equipamento -->
 
+  <div id="tab-corrida" class="tab-panel">
+    <div style="max-width:700px;margin:0 auto;padding:16px 0">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+        <div class="section-label" style="margin:0">🏃 Plano de Corrida</div>
+        <button onclick="gerarPlanoCorrida()" id="btn-gerar-corrida" style="background:var(--orange);border:none;border-radius:8px;color:#fff;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">✨ Gerar plano</button>
+      </div>
+
+      <!-- Alerta de carga -->
+      <div id="corrida-alerta-carga" style="display:none;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.3);border-radius:10px;padding:12px 16px;margin-bottom:16px">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <div style="font-size:18px">⚠️</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.6">Carga de ciclismo elevada esta semana — o plano de corrida foi ajustado com volume reduzido para evitar sobrecarga.</div>
+        </div>
+      </div>
+
+      <!-- Preferências -->
+      <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:20px">
+        <div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:14px">Preferências</div>
+
+        <div style="margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:8px">Dias disponíveis</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="0"> Seg</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="1"> Ter</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="2"> Qua</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="3"> Qui</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="4"> Sex</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="5"> Sáb</label>
+            <label class="corrida-dia-label"><input type="checkbox" class="corrida-dia" value="6"> Dom</label>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Distância alvo</div>
+            <select id="corrida-distancia" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--ink);font-family:inherit">
+              <option value="5">5 km</option>
+              <option value="10" selected>10 km</option>
+              <option value="15">15 km</option>
+              <option value="20">20 km</option>
+              <option value="25">25 km</option>
+            </select>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Ritmo actual</div>
+            <input id="corrida-ritmo" type="text" placeholder="ex: 5:30" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:4px">Tipo</div>
+            <select id="corrida-tipo" style="width:100%;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--ink);font-family:inherit">
+              <option value="estrada">Estrada</option>
+              <option value="trail">Trail</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plano gerado -->
+      <div id="corrida-plano-container" style="display:none">
+        <div class="section-label" style="margin-bottom:12px">Plano desta semana</div>
+        <div id="corrida-plano-dias"></div>
+      </div>
+
+      <!-- Histórico de corridas -->
+      <div style="margin-top:24px">
+        <div class="section-label" style="margin-bottom:12px">Corridas recentes</div>
+        <div id="corrida-historico">
+          <div class="empty-state"><div class="empty-icon">🏃</div><p>A carregar corridas...</p></div>
+        </div>
+      </div>
+
+    </div>
+  </div> <!-- /tab-corrida -->
+
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
 
@@ -1651,11 +1738,11 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v119 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v120 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v119"></script>
+<script src="app.js?v120"></script>
 </body>
 </html>

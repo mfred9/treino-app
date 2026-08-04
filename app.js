@@ -3909,6 +3909,131 @@ async function sugerirReceitaIA() {
   }
 }
 
+// ── TAB CORRIDA ───────────────────────────────────────────────────────────────
+
+const TIPO_TREINO_COR = {
+  'Fácil':       { bg: 'rgba(16,185,129,0.1)',  cor: '#10b981' },
+  'Longo':       { bg: 'rgba(59,130,246,0.1)',   cor: '#3b82f6' },
+  'Intervalo':   { bg: 'rgba(232,93,4,0.1)',     cor: 'var(--orange)' },
+  'Recuperação': { bg: 'rgba(148,163,184,0.1)',  cor: '#94a3b8' },
+};
+
+async function carregarCorrida() {
+  try {
+    const res  = await fetch(`${API_BASE}/corrida`);
+    const data = await res.json();
+    if (data.prefs) restaurarPrefs(data.prefs);
+    if (data.plano) renderPlanoCorrida(data.plano);
+    renderHistoricoCorridas();
+  } catch (err) {
+    console.warn('Erro ao carregar corrida:', err.message);
+  }
+}
+
+function restaurarPrefs(prefs) {
+  document.querySelectorAll('.corrida-dia').forEach(cb => {
+    cb.checked = (prefs.dias || []).includes(parseInt(cb.value));
+  });
+  if (prefs.distancia) document.getElementById('corrida-distancia').value = prefs.distancia;
+  if (prefs.ritmo)     document.getElementById('corrida-ritmo').value     = prefs.ritmo;
+  if (prefs.tipo)      document.getElementById('corrida-tipo').value      = prefs.tipo;
+}
+
+function renderPlanoCorrida(plano) {
+  const container = document.getElementById('corrida-plano-container');
+  const diasDiv   = document.getElementById('corrida-plano-dias');
+  const alertaCarga = document.getElementById('corrida-alerta-carga');
+  if (!container || !diasDiv) return;
+
+  if (alertaCarga) alertaCarga.style.display = plano.alertaCarga ? '' : 'none';
+
+  const dias = plano.diasTreino || [];
+  if (!dias.length) { container.style.display = 'none'; return; }
+
+  diasDiv.innerHTML = dias.map(d => {
+    const estilo = TIPO_TREINO_COR[d.tipo] || { bg: 'rgba(148,163,184,0.1)', cor: '#94a3b8' };
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:flex;align-items:center;gap:14px">
+      <div style="width:44px;height:44px;border-radius:10px;background:${estilo.bg};display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">🏃</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+          <div style="font-size:14px;font-weight:700;color:var(--ink)">${d.dia}</div>
+          <span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;background:${estilo.bg};color:${estilo.cor};text-transform:uppercase">${d.tipo}</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">${d.distancia}km · ${d.ritmo} min/km</div>
+        ${d.nota ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;font-style:italic">${d.nota}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  container.style.display = 'block';
+}
+
+function renderHistoricoCorridas() {
+  const div = document.getElementById('corrida-historico');
+  if (!div) return;
+
+  const corridas = (appState.workouts || []).filter(w =>
+    (w.type || '').toLowerCase() === 'run' || (w.type || '').toLowerCase() === 'virtualrun'
+  ).slice(0, 10);
+
+  if (!corridas.length) {
+    div.innerHTML = `<div class="empty-state"><div class="empty-icon">🏃</div><p>Sem corridas registadas no Intervals.icu.</p></div>`;
+    return;
+  }
+
+  div.innerHTML = corridas.map(r => {
+    const km   = (r.distance / 1000).toFixed(1);
+    const mins = Math.round(r.moving_time / 60);
+    const ritmo = r.distance > 0 ? `${Math.floor(r.moving_time / r.distance * 1000 / 60)}:${String(Math.round(r.moving_time / r.distance * 1000 % 60)).padStart(2,'0')}` : '—';
+    const data  = new Date(r.start_date_local).toLocaleDateString('pt-PT');
+    return `<div style="background:var(--paper2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div style="font-size:13px;font-weight:600;color:var(--ink)">${r.name || 'Corrida'}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${data} · ${mins}min · ${ritmo} min/km</div>
+      </div>
+      <div style="font-size:18px;font-weight:700;color:var(--orange)">${km}km</div>
+    </div>`;
+  }).join('');
+}
+
+async function gerarPlanoCorrida() {
+  const dias = [...document.querySelectorAll('.corrida-dia:checked')].map(cb => parseInt(cb.value));
+  if (!dias.length) { showAlert('⚠️ Selecciona pelo menos um dia.', 'error'); return; }
+
+  const distancia = parseInt(document.getElementById('corrida-distancia').value);
+  const ritmo     = document.getElementById('corrida-ritmo').value.trim();
+  const tipo      = document.getElementById('corrida-tipo').value;
+
+  const btn = document.getElementById('btn-gerar-corrida');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A gerar...'; }
+
+  const prefs = { dias, distancia, ritmo, tipo };
+
+  // TSS de ciclismo da semana actual
+  const hoje    = new Date();
+  const monday  = new Date(hoje); monday.setDate(hoje.getDate() - ((hoje.getDay() + 6) % 7)); monday.setHours(0,0,0,0);
+  const tssSemanaCiclismo = (appState.workouts || [])
+    .filter(w => new Date(w.start_date_local) >= monday && (w.type||'').toLowerCase() !== 'run')
+    .reduce((s, w) => s + (w.icu_training_load || 0), 0);
+
+  const recentRuns = (appState.workouts || []).filter(w => (w.type||'').toLowerCase() === 'run').slice(0, 5);
+
+  try {
+    const res  = await fetch(`${API_BASE}/corrida`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefs, gerarPlano: true, tssSemanaCiclismo, recentRuns, model: selectedModel, provider: selectedProvider })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Erro na IA');
+    renderPlanoCorrida(data.plano);
+    showAlert('✅ Plano de corrida gerado!', 'success');
+  } catch (err) {
+    showAlert('❌ Erro ao gerar plano: ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✨ Gerar plano'; }
+  }
+}
+
 // ── TAB IDEIAS — backlog de melhorias futuras, numeradas e com estado ──────
 // ═══════════════════════════════════════════════════════════════════════════
 const IDEIAS = [
@@ -4138,6 +4263,7 @@ switchTab = function(tab) {
   if (tab === 'plan7')    carregarProva();
   if (tab === 'resumos')  { atualizarResumoSemanalStats(); carregarResumosMensais(); }
   if (tab === 'equipamento') carregarEquipamento();
+  if (tab === 'corrida')    carregarCorrida();
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
