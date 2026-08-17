@@ -196,6 +196,48 @@ export default async function handler(req, res) {
       }
     }
 
+    // Modo story-photo — gerar imagem de fundo fotorrealista + legenda (Gemini image, num único pedido)
+    if (modo === 'story-photo') {
+      const { contextoImagem, promptLegenda } = req.body || {};
+      const apiKey = process.env.GOOGLE_API_KEY;
+      if (!apiKey) return res.status(500).json({ error: 'GOOGLE_API_KEY não configurada.' });
+      if (!contextoImagem) return res.status(400).json({ error: 'contextoImagem obrigatório.' });
+
+      const promptFinal = `${contextoImagem}
+
+Depois de gerares a imagem, escreve também uma legenda curta como texto normal (fora da imagem): ${promptLegenda || 'uma frase motivadora de 1-2 linhas sobre o treino, em português europeu, sem aspas nem hashtags.'}`;
+
+      try {
+        const gRes = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptFinal }] }],
+              generationConfig: {
+                responseModalities: ['TEXT', 'IMAGE'],
+                imageConfig: { aspectRatio: '9:16' }
+              }
+            })
+          }
+        );
+        const gData = await gRes.json();
+        if (!gRes.ok) throw new Error(gData.error?.message || `Erro Gemini image (status ${gRes.status})`);
+
+        const parts = gData.candidates?.[0]?.content?.parts || [];
+        let imagemBase64 = null, mimeType = 'image/png', legenda = '';
+        for (const p of parts) {
+          if (p.inlineData?.data) { imagemBase64 = p.inlineData.data; mimeType = p.inlineData.mimeType || mimeType; }
+          if (p.text) legenda += p.text;
+        }
+        if (!imagemBase64) throw new Error('Resposta sem imagem.');
+        return res.status(200).json({ imagemBase64, mimeType, legenda: legenda.trim() });
+      } catch (err) {
+        return res.status(500).json({ error: 'Erro na geração de imagem: ' + err.message });
+      }
+    }
+
     // Modo sugerir — chamar IA e devolver receita sem guardar
     if (modo === 'sugerir') {      const catSugerida = tss > 80 ? 'pós-treino' : tss > 40 ? 'pré-treino' : 'refeição normal';
       const prompt = `És um nutricionista especializado em ciclismo de alta performance. Sugere uma receita para um atleta de XCO MTB com FTP ${ftp||240}W.\n\nContexto do treino mais recente: ${tipo||'Treino'}, ${duracao||60}min, TSS ${tss||0}.\nCategoria a sugerir: ${catSugerida}.\n\nResponde APENAS JSON sem markdown:\n{\n  "titulo": "Nome apelativo da receita",\n  "categoria": "${catSugerida}",\n  "ingredientes": "- ingrediente 1\\n- ingrediente 2",\n  "modoPreparacao": "1. Passo um\\n2. Passo dois"\n}`;

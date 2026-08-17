@@ -103,20 +103,29 @@ Responde APENAS em JSON:
           const gRes = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${providerKey}`,
             { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } }) }
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 2048 } }) }
           );
           const gData = await gRes.json();
           texto = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
         } else {
           const endpoints = { groq: 'https://api.groq.com/openai/v1/chat/completions', cerebras: 'https://api.cerebras.ai/v1/chat/completions' };
           const body = { model: mdl, messages: [{ role: 'user', content: prompt }], temperature: 0.7 };
-          if (prov === 'groq') body.max_completion_tokens = 800; else body.max_tokens = 800;
+          if (prov === 'groq') body.max_completion_tokens = 1500; else body.max_tokens = 1500;
           const oRes = await fetch(endpoints[prov], { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${providerKey}` }, body: JSON.stringify(body) });
           const oData = await oRes.json();
           texto = oData.choices?.[0]?.message?.content || '';
         }
         const clean = texto.replace(/```json|```/g, '').trim();
-        const plano = { ...JSON.parse(clean), geradoEm: new Date().toISOString() };
+        let jsonStr = clean;
+        try { JSON.parse(jsonStr); } catch(e) {
+          jsonStr = jsonStr.replace(/,\s*$/, '');
+          if (!jsonStr.endsWith('}') && !jsonStr.endsWith(']')) jsonStr += '"nota": ""}';
+          const opens = (jsonStr.match(/\{/g)||[]).length - (jsonStr.match(/\}/g)||[]).length;
+          const openArr = (jsonStr.match(/\[/g)||[]).length - (jsonStr.match(/\]/g)||[]).length;
+          for (let i = 0; i < openArr; i++) jsonStr += ']';
+          for (let i = 0; i < opens; i++) jsonStr += '}';
+        }
+        const plano = { ...JSON.parse(jsonStr), geradoEm: new Date().toISOString() };
         await redisCommand(redisUrl, redisToken, ['SET', KEY_PLANO, JSON.stringify(plano)]);
         return res.status(200).json({ plano });
       } catch (err) {

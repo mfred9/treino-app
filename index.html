@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v120 - Dashboard Inteligente</title>
+<title>Treino App v123 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -626,6 +626,97 @@ tbody tr:hover td { background: var(--paper3); }
   font-family: 'Outfit', sans-serif;
 }
 
+/* ── INSTAGRAM TAB ── */
+.ig-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--paper2); border: 1px solid var(--border2); border-radius: 10px;
+  padding: 12px 14px; margin-bottom: 8px;
+}
+.ig-item-info { min-width: 0; }
+.ig-item-name { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ig-item-meta { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: 'JetBrains Mono', monospace; }
+.ig-item-btn {
+  flex-shrink: 0; background: var(--orange); border: none; border-radius: 8px;
+  color: #fff; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+  font-family: inherit; white-space: nowrap;
+}
+.ig-item-btn:disabled { opacity: 0.5; cursor: default; }
+
+.modal-box.modal-wide { max-width: 380px; }
+.story-preview-img { width: 100%; border-radius: 10px; margin-bottom: 16px; border: 1px solid var(--border); }
+.story-loading { padding: 40px 0; text-align: center; }
+.story-loading .spinner { margin: 0 auto 14px; }
+
+/* Palco escondido onde a story é desenhada antes de ser capturada */
+#story-render-stage { position: fixed; top: 0; left: -9999px; z-index: -1; }
+.story-canvas {
+  width: 1080px; height: 1920px; position: relative; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 90px 70px; box-sizing: border-box;
+  font-family: 'Outfit', -apple-system, sans-serif;
+}
+.story-brand { font-size: 28px; letter-spacing: 3px; font-weight: 600; opacity: 0.75; }
+.story-date  { font-size: 24px; opacity: 0.55; margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+.story-title { font-family: 'Bebas Neue', sans-serif; font-size: 92px; line-height: 1.02; letter-spacing: 1px; margin: 40px 0 20px; }
+.story-caption { font-size: 32px; line-height: 1.5; opacity: 0.9; max-width: 900px; }
+.story-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; margin: 50px 0; }
+.story-metric { min-width: 0; }
+.story-metric-value { font-family: 'Bebas Neue', sans-serif; font-size: 76px; line-height: 1; }
+.story-metric-label { font-size: 20px; opacity: 0.6; margin-top: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
+.story-zones { margin: 10px 0 30px; }
+.story-zones-title { font-size: 20px; opacity: 0.6; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 14px; }
+.story-footer { font-size: 24px; opacity: 0.5; }
+
+/* [A] Cyberpunk / Neon Dark */
+.story-style-a { background: radial-gradient(ellipse at 30% 0%, #1a0b2e 0%, #060109 70%); color: #f5f2eb; }
+.story-style-a .story-brand, .story-style-a .story-footer { color: #ff2fd4; }
+.story-style-a .story-title { color: #fff; text-shadow: 0 0 26px #ff2fd4, 0 0 60px rgba(255,47,212,0.5); }
+.story-style-a .story-metric-value { color: #00f0ff; text-shadow: 0 0 18px rgba(0,240,255,0.7); }
+.story-style-a .story-metric { border-left: 3px solid #ff2fd4; padding-left: 16px; }
+
+/* [B] Editorial de revista */
+.story-style-b { background: #f5f2eb; color: #0c0c10; }
+.story-style-b .story-brand { font-family: 'JetBrains Mono', monospace; letter-spacing: 4px; }
+.story-style-b .story-title { font-family: 'Outfit', serif; font-weight: 300; font-size: 84px; letter-spacing: 0; border-bottom: 6px solid #0c0c10; padding-bottom: 24px; }
+.story-style-b .story-metric-value { color: #e85d04; }
+.story-style-b .story-metrics { border-top: 2px solid #0c0c10; border-bottom: 2px solid #0c0c10; padding: 40px 0; }
+
+/* [C] HUD de videojogo */
+.story-style-c { background: #05100a; color: #baffc9; font-family: 'JetBrains Mono', monospace; }
+.story-style-c .story-title { font-family: 'JetBrains Mono', monospace; font-size: 62px; color: #39ff88; }
+.story-style-c .story-metric-value { font-family: 'JetBrains Mono', monospace; color: #39ff88; }
+.story-style-c .story-metric { background: rgba(57,255,136,0.06); border: 1px solid rgba(57,255,136,0.35); padding: 18px; border-radius: 4px; }
+.story-style-c .story-caption::before { content: '> '; }
+
+/* [D] Swiss Graphic Design */
+.story-style-d { background: #e85d04; color: #0c0c10; }
+.story-style-d .story-title { color: #fff; font-size: 108px; }
+.story-style-d .story-metric-value { color: #0c0c10; }
+.story-style-d .story-metrics { background: #fff; padding: 40px; }
+.story-style-d .story-brand, .story-style-d .story-footer { color: #fff; }
+
+/* [E] Minimal Tech / Glassmorphism */
+.story-style-e { background: linear-gradient(160deg, #0f1420 0%, #1c2333 100%); color: #f5f2eb; }
+.story-style-e .story-metrics { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 24px; padding: 40px; backdrop-filter: blur(10px); }
+.story-style-e .story-title { color: #fff; }
+.story-style-e .story-metric-value { color: #60a5fa; }
+.story-style-e .story-brand { color: #60a5fa; }
+
+/* [F] Foto fotorrealista gerada por IA (fundo dinâmico) */
+.story-style-photo{background-size:cover;background-position:center;color:#fff;position:relative}
+.story-style-photo::before{content:'';position:absolute;inset:0;z-index:0;
+  background:linear-gradient(180deg, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0.05) 28%, rgba(0,0,0,0.10) 55%, rgba(0,0,0,0.88) 100%);}
+.story-style-photo > div{position:relative;z-index:1}
+.story-style-photo .story-brand{font-size:24px;letter-spacing:2px;opacity:0.9}
+.story-style-photo .story-date{opacity:0.75}
+.story-style-photo .story-title{font-family:'Outfit',sans-serif;font-weight:600;font-size:54px;letter-spacing:0;margin:24px 0 14px;text-shadow:0 2px 14px rgba(0,0,0,0.55)}
+.story-style-photo .story-caption{font-size:26px;opacity:0.9;text-shadow:0 1px 10px rgba(0,0,0,0.55)}
+.story-style-photo .story-metrics{grid-template-columns:1fr 1fr 1fr;background:none;border:none;padding:0;gap:34px 20px}
+.story-style-photo .story-metric-value{font-family:'Outfit',sans-serif;font-weight:600;font-size:42px;text-shadow:0 1px 8px rgba(0,0,0,0.5)}
+.story-style-photo .story-metric-label{font-size:15px;opacity:0.7}
+.story-style-photo .story-zones{display:none}
+.story-style-photo .story-footer{opacity:0.65;font-size:20px}
+
 /* ── FEATURES ── */
 .feat-section {
   background: var(--paper2); border: 0.5px solid var(--border);
@@ -854,7 +945,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v120</div>
+      <div class="header-title">TREINO <em>APP</em> v123</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -929,6 +1020,7 @@ footer {
   <button class="tab-btn" onclick="switchTab('resumos')">📅 Resumos</button>
   <button class="tab-btn" onclick="switchTab('equipamento')">🚲 Equipamento</button>
   <button class="tab-btn" onclick="switchTab('corrida')">🏃 Corrida</button>
+  <button class="tab-btn" onclick="switchTab('instagram')">📸 Instagram</button>
   <button class="tab-btn" onclick="switchTab('ideias')">💡 Ideias</button>
 </nav>
 
@@ -1711,6 +1803,18 @@ footer {
     </div>
   </div> <!-- /tab-corrida -->
 
+  <div id="tab-instagram" class="tab-panel">
+    <div style="max-width:700px;margin:0 auto;padding:16px 0">
+      <div class="section-label">📸 Instagram Stories</div>
+      <div style="background:rgba(232,93,4,0.08);border:1px solid var(--orange-brd);border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:13px;color:var(--muted);line-height:1.6">
+        Escolhe um treino e gera uma story pronta a partilhar (1080x1920). O estilo visual e a legenda variam de cada vez.
+      </div>
+      <div id="instagram-lista">
+        <div class="empty-state"><div class="empty-icon">📸</div><p>A carregar treinos...</p></div>
+      </div>
+    </div>
+  </div> <!-- /tab-instagram -->
+
   <div id="tab-ideias" class="tab-panel">
     <div style="padding:18px 20px">
 
@@ -1722,6 +1826,40 @@ footer {
 
     </div>
   </div> <!-- /tab-ideias -->
+
+  <!-- Palco escondido para renderizar a story antes da captura -->
+  <div id="story-render-stage">
+    <div id="story-canvas" class="story-canvas">
+      <div>
+        <div class="story-brand">🚴 TREINO APP</div>
+        <div class="story-date" id="story-date"></div>
+        <div class="story-title" id="story-title"></div>
+        <div class="story-caption" id="story-caption"></div>
+      </div>
+      <div>
+        <div class="story-metrics" id="story-metrics"></div>
+        <div class="story-zones" id="story-zones"></div>
+        <div class="story-footer">Frederico Martins • XCO MTB Racing</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal da story gerada -->
+  <div id="modal-story" class="modal-overlay" style="display:none;">
+    <div class="modal-box modal-wide">
+      <div id="modal-story-body">
+        <div class="story-loading">
+          <div class="spinner"></div>
+          <div class="loading-label">A gerar story...</div>
+          <div class="loading-sub" id="story-loading-status">A pedir legenda à IA...</div>
+        </div>
+      </div>
+      <div class="modal-btns" id="modal-story-btns" style="display:none">
+        <button class="modal-btn-cancel" onclick="closeStoryModal()">Fechar</button>
+        <button class="modal-btn-confirm" id="story-btn-share" style="background:var(--orange-dim);border-color:var(--orange-brd);color:var(--orange)" onclick="partilharStory()">Partilhar</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal confirmação -->
   <div id="modal-confirm" class="modal-overlay" style="display:none;">
@@ -1738,11 +1876,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v120 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v123 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="app.js?v120"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="app.js?v123"></script>
 </body>
 </html>

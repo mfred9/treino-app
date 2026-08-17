@@ -1020,6 +1020,7 @@ function switchTab(tab) {
   document.getElementById(`tab-${tab}`).classList.add('active');
   document.querySelector(`.tab-btn[onclick*="${tab}"]`).classList.add('active');
   if (tab === 'features') renderFeatures();
+  if (tab === 'instagram') renderInstagramTab();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -4594,4 +4595,252 @@ async function registarTreinoParaFeedback(workoutRec) {
   } catch (err) {
     console.error('[feedback] erro ao registar treino:', err);
   }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── INSTAGRAM — Gerador de Stories ──────────────────────────
+// ═══════════════════════════════════════════════════════════
+const IG_STYLES = ['a', 'b', 'c', 'd', 'e'];
+const IG_ZONE_COLORS = {
+  a: ['#3d1a5c', '#5c1a7a', '#a11ab8', '#ff2fd4', '#ff5fe0', '#00f0ff'],
+  b: ['#ddd8cc', '#cfc8b8', '#0c0c10', '#e85d04', '#c0392b', '#0c0c10'],
+  c: ['#0d2f1c', '#154a2b', '#1f6b3d', '#2f9954', '#39ff88', '#baffc9'],
+  d: ['#fff', '#ffe3cc', '#0c0c10', '#0c0c10', '#fff', '#0c0c10'],
+  e: ['#2a3550', '#374568', '#4a5b8a', '#60a5fa', '#93c5fd', '#dbeafe']
+};
+
+let igListaCache  = [];
+let igStoryBlob    = null;
+let igStoryObjUrl  = null;
+
+function renderInstagramTab() {
+  const cont = document.getElementById('instagram-lista');
+  if (!cont) return;
+  igListaCache = (appState.workouts || []).slice(0, 20);
+
+  if (!igListaCache.length) {
+    cont.innerHTML = '<div class="empty-state"><div class="empty-icon">📸</div><p>Sem treinos sincronizados ainda.</p></div>';
+    return;
+  }
+
+  cont.innerHTML = igListaCache.map((w, idx) => {
+    const dur = (w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—';
+    const tss = (w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—';
+    return `<div class="ig-item">
+      <div class="ig-item-info">
+        <div class="ig-item-name">${w.name || w.type || 'Treino'}</div>
+        <div class="ig-item-meta">${formatDate(w.start_date_local)} · ${dur} · TSS ${tss}</div>
+      </div>
+      <button class="ig-item-btn" data-igidx="${idx}">✨ Criar Story</button>
+    </div>`;
+  }).join('');
+
+  cont.querySelectorAll('.ig-item-btn').forEach(btn => {
+    btn.addEventListener('click', () => criarStoryInstagram(parseInt(btn.dataset.igidx, 10)));
+  });
+}
+
+function igCaptionFallback(ifVal) {
+  if (ifVal >= 0.85) return 'Fui buscar tudo o que tinha. Sem desculpas, sem atalhos.';
+  if (ifVal && ifVal < 0.70) return 'Dia de somar quilómetros com a cabeça no lugar. Consistência é o nome do jogo.';
+  return 'Mais um treino no plano. Um dia de cada vez, um watt de cada vez.';
+}
+
+async function gerarLegendaStoryIA(w, metrics) {
+  const ifVal = w.icu_intensity || 0;
+  const tom = ifVal >= 0.85
+    ? 'foca-te no sofrimento e na intensidade do esforço'
+    : (ifVal && ifVal < 0.70)
+      ? 'foca-te na recuperação e na consistência'
+      : 'foca-te no equilíbrio e na progressão';
+
+  const prompt = `És um atleta de XCO MTB a escrever a legenda de uma Instagram Story sobre o treino que acabou de fazer.
+
+DADOS: ${w.name || w.type || 'Treino'}, ${metrics.duracao}, potência média ${metrics.watts}W, FC média ${metrics.hr}bpm, TSS ${metrics.tss}, IF ${ifVal ? ifVal.toFixed(2) : '—'}.
+
+Escreve APENAS 1 a 2 linhas curtas, em primeira pessoa, tom motivador e autêntico (não corporativo), ${tom}. Português europeu. Sem hashtags, sem emojis, sem aspas, sem introduções — responde só com a frase.`;
+
+  try {
+    const res  = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'resumo', prompt, model: selectedModel, provider: selectedProvider })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error || !data.texto) throw new Error(data.error || 'sem texto');
+    return { texto: data.texto.trim().replace(/^["']|["']$/g, ''), viaIA: true };
+  } catch (err) {
+    console.error('[instagram] falha ao gerar legenda IA, a usar fallback:', err);
+    return { texto: igCaptionFallback(ifVal), viaIA: false };
+  }
+}
+
+function igZonesSvg(w, style) {
+  const zonas = Array.isArray(w.icu_zone_times) ? w.icu_zone_times : null;
+  if (!zonas || !zonas.length) return '';
+  const total = zonas.reduce((s, v) => s + (v || 0), 0);
+  if (!total) return '';
+  const colors = IG_ZONE_COLORS[style] || IG_ZONE_COLORS.e;
+  const width  = 940;
+  let x = 0;
+  const rects = zonas.map((v, i) => {
+    const w_ = Math.max((v / total) * width, 0);
+    const rect = `<rect x="${x.toFixed(1)}" y="0" width="${w_.toFixed(1)}" height="34" fill="${colors[i] || colors[colors.length-1]}" />`;
+    x += w_;
+    return rect;
+  }).join('');
+  return `<div class="story-zones-title">Zonas de Potência</div>
+    <svg width="${width}" height="34" viewBox="0 0 ${width} 34" style="border-radius:6px;overflow:hidden;display:block">${rects}</svg>`;
+}
+
+function igImagePrompt(w, metrics) {
+  const hora = w.start_date_local ? new Date(w.start_date_local).getHours() : 8;
+  const momento = hora < 7 ? 'madrugada, ainda escuro'
+    : hora < 11 ? 'manhã, luz suave e fria'
+    : hora < 17 ? 'meio do dia, luz forte'
+    : hora < 20 ? 'golden hour ao pôr-do-sol, luz quente' : 'noite, escuro com luzes artificiais';
+  const isRun = /run|corrida/i.test(w.type || '');
+
+  return `Fotografia realista e cinematográfica, estilo Strava/Instagram Story, proporção vertical 9:16, POV em terceira pessoa a média distância de um ${isRun ? 'corredor a correr numa estrada ou trilho' : 'ciclista de estrada ou XCO mountain bike numa estrada ou trilho de montanha'}, ${momento}. Um efeito de trilho/rasto brilhante em tom laranja âmbar (cor #e85d04), tipo luz longa exposição, a seguir o caminho percorrido no chão atrás do atleta, criando sensação de velocidade e energia. Grão de filme subtil, alto contraste, composição profissional de fotografia desportiva.
+IMPORTANTE: não incluas texto, números, letras, logótipos, marcas de água ou interfaces de nenhum tipo na imagem — apenas a fotografia.`;
+}
+
+async function gerarFundoFotoIA(w, metrics) {
+  const ifVal = w.icu_intensity || 0;
+  const tom = ifVal >= 0.85 ? 'foca-te no sofrimento e na intensidade do esforço'
+    : (ifVal && ifVal < 0.70) ? 'foca-te na recuperação e na consistência'
+    : 'foca-te no equilíbrio e na progressão';
+  const promptLegenda = `1 a 2 linhas curtas, em primeira pessoa, tom motivador e autêntico (não corporativo), sobre um treino de ${metrics.duracao}, potência média ${metrics.watts}W, TSS ${metrics.tss}, ${tom}. Português europeu. Sem hashtags, sem emojis, sem aspas, sem introduções.`;
+
+  try {
+    const res  = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'story-photo', contextoImagem: igImagePrompt(w, metrics), promptLegenda })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error || !data.imagemBase64) throw new Error(data.error || 'sem imagem');
+    return { ok: true, imagemBase64: data.imagemBase64, mimeType: data.mimeType || 'image/png', legenda: (data.legenda || '').trim() };
+  } catch (err) {
+    console.error('[instagram] falha ao gerar imagem de fundo IA:', err);
+    return { ok: false };
+  }
+}
+
+async function criarStoryInstagram(idx) {
+  const w = igListaCache[idx];
+  if (!w) return;
+
+  const modal      = document.getElementById('modal-story');
+  const body        = document.getElementById('modal-story-body');
+  const btns        = document.getElementById('modal-story-btns');
+  const statusEl    = document.getElementById('story-loading-status');
+  modal.style.display = 'flex';
+  btns.style.display  = 'none';
+  body.innerHTML = `<div class="story-loading"><div class="spinner"></div><div class="loading-label">A gerar story...</div><div class="loading-sub" id="story-loading-status">A gerar imagem de fundo (pode demorar até 40s)...</div></div>`;
+
+  try {
+    const corr   = (appState.hrCorrections || {})[w.id] || {};
+    const watts  = (w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) : '—';
+    const hr     = corr.avgHr ?? w.average_heartrate;
+    const hrDisp = hr ? Math.round(hr) : '—';
+    const tss    = (w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—';
+    const ifDisp = w.icu_intensity ? w.icu_intensity.toFixed(2) : '—';
+    const duracao = (w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—';
+    const metrics = { watts, hr: hrDisp, tss, ifDisp, duracao };
+
+    const canvas = document.getElementById('story-canvas');
+    let legenda, viaIA, avisoFundo = false;
+
+    const fundo = await gerarFundoFotoIA(w, metrics);
+    let style;
+    if (fundo.ok) {
+      style = 'photo';
+      canvas.className = 'story-canvas story-style-photo';
+      canvas.style.backgroundImage = `url(data:${fundo.mimeType};base64,${fundo.imagemBase64})`;
+      if (fundo.legenda) { legenda = fundo.legenda; viaIA = true; }
+      else { if (statusEl) statusEl.textContent = 'A escrever legenda...'; const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA; }
+    } else {
+      avisoFundo = true;
+      style = IG_STYLES[Math.floor(Math.random() * IG_STYLES.length)];
+      canvas.className = 'story-canvas story-style-' + style;
+      canvas.style.backgroundImage = '';
+      if (statusEl) statusEl.textContent = 'A escrever legenda...';
+      const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA;
+    }
+
+    if (avisoFundo) showAlert('⚠️ Não foi possível gerar a imagem de fundo por IA — foi usado o estilo alternativo.');
+    if (!viaIA) showAlert('⚠️ Não foi possível gerar a legenda via IA — foi usada uma frase de recurso.');
+
+    document.getElementById('story-date').textContent    = formatDate(w.start_date_local);
+    document.getElementById('story-title').textContent   = w.name || w.type || 'Treino';
+    document.getElementById('story-caption').textContent = legenda;
+
+    document.getElementById('story-metrics').innerHTML = `
+      <div class="story-metric"><div class="story-metric-value">${watts}${watts !== '—' ? 'W' : ''}</div><div class="story-metric-label">Potência</div></div>
+      <div class="story-metric"><div class="story-metric-value">${duracao}</div><div class="story-metric-label">Duração</div></div>
+      <div class="story-metric"><div class="story-metric-value">${hrDisp}${hrDisp !== '—' ? '' : ''}</div><div class="story-metric-label">FC Média</div></div>
+      <div class="story-metric"><div class="story-metric-value">${tss}</div><div class="story-metric-label">TSS</div></div>
+      <div class="story-metric"><div class="story-metric-value">${ifDisp}</div><div class="story-metric-label">IF</div></div>
+    `;
+    document.getElementById('story-zones').innerHTML = style === 'photo' ? '' : igZonesSvg(w, style);
+
+    if (statusEl) statusEl.textContent = 'A desenhar a imagem...';
+    await new Promise(r => requestAnimationFrame(r));
+
+    const shot = await html2canvas(canvas, { width: 1080, height: 1920, scale: 1, useCORS: true, backgroundColor: null });
+    shot.toBlob(blob => {
+      if (!blob) {
+        body.innerHTML = '<div class="story-loading"><p>Erro ao gerar a imagem.</p></div>';
+        return;
+      }
+      if (igStoryObjUrl) URL.revokeObjectURL(igStoryObjUrl);
+      igStoryBlob   = blob;
+      igStoryObjUrl = URL.createObjectURL(blob);
+      const avisos = [];
+      if (avisoFundo) avisos.push('⚠️ Fundo gerado por IA falhou — foi usado o estilo alternativo.');
+      if (!viaIA) avisos.push('⚠️ Legenda não gerada por IA — foi usada uma frase de recurso.');
+      const avisoHtml = avisos.length
+        ? `<div style="font-size:12px;color:var(--red);background:var(--red-dim);border:0.5px solid rgba(192,57,43,0.25);border-radius:8px;padding:8px 10px;margin-bottom:12px">${avisos.join('<br>')}</div>`
+        : '';
+      body.innerHTML = `${avisoHtml}<img src="${igStoryObjUrl}" class="story-preview-img" alt="Story gerada">`;
+
+      const shareBtn = document.getElementById('story-btn-share');
+      const podePartilhar = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], 'story.png', { type: 'image/png' })] }));
+      shareBtn.textContent = podePartilhar ? 'Partilhar' : 'Descarregar';
+      btns.style.display = 'flex';
+    }, 'image/png');
+
+  } catch (err) {
+    console.error('[instagram] erro ao gerar story:', err);
+    body.innerHTML = `<div class="story-loading"><p>Erro ao gerar story: ${err.message}</p></div>`;
+    btns.style.display = 'flex';
+    document.getElementById('story-btn-share').style.display = 'none';
+  }
+}
+
+async function partilharStory() {
+  if (!igStoryBlob) return;
+  const file = new File([igStoryBlob], `story_${todayPrefix()}.png`, { type: 'image/png' });
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Treino App', text: 'A minha story de treino' });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error('[instagram] partilha falhou, a descarregar em alternativa:', err);
+    }
+  }
+  const a = document.createElement('a');
+  a.href = igStoryObjUrl;
+  a.download = `story_${todayPrefix()}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function closeStoryModal() {
+  document.getElementById('modal-story').style.display = 'none';
+  document.getElementById('story-btn-share').style.display = '';
 }
