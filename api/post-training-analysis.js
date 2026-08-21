@@ -33,7 +33,13 @@ async function callAI(prompt, cfg) {
     const d = await res.json();
     raw = d.choices?.[0]?.message?.content || '';
   }
-  return JSON.parse(raw.replace(/```json/g,'').replace(/```/g,'').trim());
+  const clean = raw.replace(/```json/gi,'').replace(/```/g,'').trim();
+  const primeiraChave = clean.indexOf('{');
+  const ultimaChave   = clean.lastIndexOf('}');
+  const jsonStr = (primeiraChave !== -1 && ultimaChave !== -1 && ultimaChave > primeiraChave)
+    ? clean.slice(primeiraChave, ultimaChave + 1)
+    : clean;
+  return JSON.parse(jsonStr);
 }
 
 export default async function handler(req, res) {

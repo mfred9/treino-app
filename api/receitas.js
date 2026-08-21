@@ -209,10 +209,10 @@ Depois de gerares a imagem, escreve também uma legenda curta como texto normal 
 
       try {
         const gRes = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ parts: [{ text: promptFinal }] }],
               generationConfig: {
@@ -234,6 +234,7 @@ Depois de gerares a imagem, escreve também uma legenda curta como texto normal 
         if (!imagemBase64) throw new Error('Resposta sem imagem.');
         return res.status(200).json({ imagemBase64, mimeType, legenda: legenda.trim() });
       } catch (err) {
+        console.error('[story-photo] erro:', err.message);
         return res.status(500).json({ error: 'Erro na geração de imagem: ' + err.message });
       }
     }

@@ -9,6 +9,16 @@ function repairJSON(raw) {
   // 1. Tentar parse directo
   try { return JSON.parse(s); } catch(_) {}
 
+  // 1.5 Remover texto de raciocínio/preâmbulo antes ou depois do JSON
+  //     (modelos como gpt-oss às vezes devolvem texto + JSON no mesmo bloco)
+  const firstBrace = s.indexOf('{');
+  const lastBrace  = s.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const trimmed = s.slice(firstBrace, lastBrace + 1);
+    try { return JSON.parse(trimmed); } catch(_) {}
+    s = trimmed; // usa a versão já sem lixo à volta nos passos seguintes
+  }
+
   // 2. Reparar chaves sem aspas: { key: "value" } → { "key": "value" }
   let repaired = s.replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g, '$1"$2"$3');
   try { return JSON.parse(repaired); } catch(_) {}

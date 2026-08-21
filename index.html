@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v123 - Dashboard Inteligente</title>
+<title>Treino App v126 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -945,7 +945,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v123</div>
+      <div class="header-title">TREINO <em>APP</em> v126</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1139,6 +1139,14 @@ footer {
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none">
             <input type="checkbox" id="chk-sono" onchange="localStorage.setItem('usarSono', this.checked)" style="width:14px;height:14px;accent-color:var(--orange);cursor:pointer">
             😴 Sono
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none">
+            <input type="checkbox" id="chk-cadencia-baixa" onchange="onCadenciaCheckboxChange('baixa')" style="width:14px;height:14px;accent-color:var(--orange);cursor:pointer">
+            🐢 Cadência baixa (força)
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none">
+            <input type="checkbox" id="chk-cadencia-alta" onchange="onCadenciaCheckboxChange('alta')" style="width:14px;height:14px;accent-color:var(--orange);cursor:pointer">
+            🌀 Cadência alta (rotação)
           </label>
         </div>
 
@@ -1876,12 +1884,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v123 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v126 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v123"></script>
+<script src="app.js?v126"></script>
 </body>
 </html>

@@ -115,8 +115,12 @@ Responde APENAS em JSON:
           const oData = await oRes.json();
           texto = oData.choices?.[0]?.message?.content || '';
         }
-        const clean = texto.replace(/```json|```/g, '').trim();
-        let jsonStr = clean;
+        const clean = texto.replace(/```json|```/gi, '').trim();
+        const primeiraChave = clean.indexOf('{');
+        const ultimaChave   = clean.lastIndexOf('}');
+        let jsonStr = (primeiraChave !== -1 && ultimaChave !== -1 && ultimaChave > primeiraChave)
+          ? clean.slice(primeiraChave, ultimaChave + 1)
+          : clean;
         try { JSON.parse(jsonStr); } catch(e) {
           jsonStr = jsonStr.replace(/,\s*$/, '');
           if (!jsonStr.endsWith('}') && !jsonStr.endsWith(']')) jsonStr += '"nota": ""}';

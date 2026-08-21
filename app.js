@@ -825,6 +825,14 @@ function checkAutoAnalysis() {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
+function onCadenciaCheckboxChange(qual) {
+  const chkBaixa = document.getElementById('chk-cadencia-baixa');
+  const chkAlta  = document.getElementById('chk-cadencia-alta');
+  if (qual === 'baixa' && chkBaixa.checked) { chkAlta.checked = false; localStorage.setItem('focoCadencia', 'baixa'); }
+  else if (qual === 'alta' && chkAlta.checked) { chkBaixa.checked = false; localStorage.setItem('focoCadencia', 'alta'); }
+  else { localStorage.removeItem('focoCadencia'); }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   loadState();
 
@@ -834,6 +842,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Restaurar estado da checkbox Sono
   const chkSono = document.getElementById('chk-sono');
   if (chkSono) chkSono.checked = localStorage.getItem('usarSono') === 'true';
+
+  // Restaurar estado do foco de cadência
+  const focoCadenciaGuardado = localStorage.getItem('focoCadencia');
+  const chkCadBaixa = document.getElementById('chk-cadencia-baixa');
+  const chkCadAlta  = document.getElementById('chk-cadencia-alta');
+  if (chkCadBaixa) chkCadBaixa.checked = focoCadenciaGuardado === 'baixa';
+  if (chkCadAlta)  chkCadAlta.checked  = focoCadenciaGuardado === 'alta';
 
   syncFtpToInput();
   if (appState.athleteData) { updateStatsUI(); updateHistoryUI(); }
@@ -2694,7 +2709,8 @@ async function analyzeAndRecommendV2() {
           model:         selectedModel,
           provider:      selectedProvider,
           wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
-          tipoUnico:     tipoRecomendado
+          tipoUnico:     tipoRecomendado,
+          focoCadencia:  localStorage.getItem('focoCadencia') || null
         }),
         signal: controllerRec.signal
       });
@@ -2762,7 +2778,8 @@ async function criarTreinoV2(tipo, btnEl) {
         model:         selectedModel,
         provider:      selectedProvider,
         wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
-        tipoUnico:     tipo
+        tipoUnico:     tipo,
+        focoCadencia:  localStorage.getItem('focoCadencia') || null
       })
     });
     const data = await res.json();
@@ -4723,7 +4740,7 @@ async function gerarFundoFotoIA(w, metrics) {
     return { ok: true, imagemBase64: data.imagemBase64, mimeType: data.mimeType || 'image/png', legenda: (data.legenda || '').trim() };
   } catch (err) {
     console.error('[instagram] falha ao gerar imagem de fundo IA:', err);
-    return { ok: false };
+    return { ok: false, erro: err.message };
   }
 }
 
@@ -4750,7 +4767,7 @@ async function criarStoryInstagram(idx) {
     const metrics = { watts, hr: hrDisp, tss, ifDisp, duracao };
 
     const canvas = document.getElementById('story-canvas');
-    let legenda, viaIA, avisoFundo = false;
+    let legenda, viaIA, avisoFundo = false, erroFundo = '';
 
     const fundo = await gerarFundoFotoIA(w, metrics);
     let style;
@@ -4762,6 +4779,7 @@ async function criarStoryInstagram(idx) {
       else { if (statusEl) statusEl.textContent = 'A escrever legenda...'; const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA; }
     } else {
       avisoFundo = true;
+      erroFundo = fundo.erro || 'motivo desconhecido';
       style = IG_STYLES[Math.floor(Math.random() * IG_STYLES.length)];
       canvas.className = 'story-canvas story-style-' + style;
       canvas.style.backgroundImage = '';
@@ -4769,7 +4787,7 @@ async function criarStoryInstagram(idx) {
       const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA;
     }
 
-    if (avisoFundo) showAlert('⚠️ Não foi possível gerar a imagem de fundo por IA — foi usado o estilo alternativo.');
+    if (avisoFundo) showAlert(`⚠️ Fundo IA falhou: ${erroFundo}`);
     if (!viaIA) showAlert('⚠️ Não foi possível gerar a legenda via IA — foi usada uma frase de recurso.');
 
     document.getElementById('story-date').textContent    = formatDate(w.start_date_local);
@@ -4798,7 +4816,7 @@ async function criarStoryInstagram(idx) {
       igStoryBlob   = blob;
       igStoryObjUrl = URL.createObjectURL(blob);
       const avisos = [];
-      if (avisoFundo) avisos.push('⚠️ Fundo gerado por IA falhou — foi usado o estilo alternativo.');
+      if (avisoFundo) avisos.push(`⚠️ Fundo IA falhou: ${erroFundo}`);
       if (!viaIA) avisos.push('⚠️ Legenda não gerada por IA — foi usada uma frase de recurso.');
       const avisoHtml = avisos.length
         ? `<div style="font-size:12px;color:var(--red);background:var(--red-dim);border:0.5px solid rgba(192,57,43,0.25);border-radius:8px;padding:8px 10px;margin-bottom:12px">${avisos.join('<br>')}</div>`

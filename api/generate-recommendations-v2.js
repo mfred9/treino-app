@@ -64,7 +64,7 @@ export const TIPO_GUIA = {
   },
 };
 
-export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null) {
+export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null, focoCadencia = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
   const workoutsText = recentWorkouts.slice(0, 5).map(w => {
     const mins = Math.round((w.moving_time || 0) / 60);
@@ -86,10 +86,16 @@ export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration,
 
   const wpkg = athleteData.weight ? ` (${(athleteData.ftp / athleteData.weight).toFixed(2)} W/kg)` : '';
 
+  const cadenciaNota = focoCadencia === 'baixa'
+    ? `\n\nFOCO OBRIGATÓRIO EM CADÊNCIA BAIXA (FORÇA): este treino tem de ser desenhado à volta de trabalho de força/cadência baixa. Usa "cadencia" entre 50-65rpm em TODOS (ou quase todos) os blocos do segmento_principal que estejam em zona ≥ z2_endurance — não só 1-2 blocos como é habitual. Explica isso claramente em "explicacao_blocos" e "contexto_hoje".`
+    : focoCadencia === 'alta'
+    ? `\n\nFOCO OBRIGATÓRIO EM CADÊNCIA ALTA (ROTAÇÃO): este treino tem de ser desenhado à volta de trabalho de rotação/cadência alta. Usa "cadencia" entre 95-110rpm em TODOS (ou quase todos) os blocos do segmento_principal que estejam em zona ≥ z2_endurance — não só 1-2 blocos como é habitual. Explica isso claramente em "explicacao_blocos" e "contexto_hoje".`
+    : '';
+
   return `És um treinador de ciclismo XCO. Gera exactamente ${tipos.length} treinos personalizados.
 
 ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO)' : tsb > 10 ? ' (RECUPERADO)' : ''}${athleteData.contextoCompeticao || ''}
-TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}
+TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}${cadenciaNota}
 
 DURAÇÃO: ${duration}min por treino
 ${tiposInfo}
@@ -144,9 +150,9 @@ NOTAS:
 }
 
 
-async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData) {
+async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia) {
   try {
-    const prompt  = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData);
+    const prompt  = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia);
     const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
     const raw     = treinos.find(w => w.tipo === tipo);
@@ -172,7 +178,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null, tipoUnico = null, modo = null, tipos = [] } = req.body || {};
+  const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null, tipoUnico = null, modo = null, tipos = [], focoCadencia = null } = req.body || {};
   const ftp = athleteData?.ftp;
 
   if (!ftp || ftp < 100 || ftp > 500) return res.status(400).json({ error: 'FTP inválido.' });
@@ -197,7 +203,7 @@ export default async function handler(req, res) {
 
   // ── MODO SINGLE: gera apenas 1 tipo via IA (botão "Criar" ou treino recomendado) ──
   if (tipoUnico) {
-    const resultado = await gerarTipoUnico(tipoUnico, athleteData, recentWorkouts, duration, aiConfig, wellnessData);
+    const resultado = await gerarTipoUnico(tipoUnico, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia);
     const intervals = buildIntervals(resultado, ftp);
     const rec       = toFrontend(resultado, intervals, ftp, 0, '');
     if (resultado.isFallback) rec.isFallback = true;
