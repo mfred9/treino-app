@@ -2603,13 +2603,57 @@ window.addEventListener('load', () => {
 
 // Mesma fórmula simples usada como fallback no backend (processAnalise) —
 // decide localmente qual o tipo recomendado, sem precisar de chamar a IA.
-function calcularTipoRecomendadoV2() {
+const TIPOS_POOL = {
+  fatigado: ['Recovery'],
+  fresco:   ['Threshold', 'VO2 Max', 'Anaerobic'],
+  moderado: ['Sweet Spot', 'Tempo', 'Over-Under'],
+  base:     ['Endurance', 'Tempo']
+};
+
+async function obterHistoricoTipos(dias = 10) {
+  try {
+    const res  = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'historico-tipos' })
+    });
+    const data = await res.json();
+    const corte = Date.now() - dias * 86400000;
+    return (data.historico || []).filter(h => h.ts >= corte);
+  } catch (err) {
+    console.error('[tipos] falha ao ler histórico:', err);
+    return [];
+  }
+}
+
+function registarTipoGerado(tipo) {
+  fetch(`${API_BASE}/generate-recommendations-v2`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ modo: 'log-tipo', tipoRegistar: tipo })
+  }).catch(err => console.error('[tipos] falha ao registar tipo:', err));
+}
+
+async function calcularTipoRecomendadoV2() {
   const a   = appState.athleteData || {};
   const tsb = Math.round((a.ctl || 0) - (a.atl || 0));
-  if (tsb < -10) return 'Recovery';
-  if (tsb > 15)  return 'Threshold';
-  if (tsb > 5)   return 'Sweet Spot';
-  return 'Endurance';
+
+  let pool;
+  if (tsb < -10)     pool = TIPOS_POOL.fatigado;
+  else if (tsb > 15) pool = TIPOS_POOL.fresco;
+  else if (tsb > 5)  pool = TIPOS_POOL.moderado;
+  else               pool = TIPOS_POOL.base;
+
+  if (pool.length === 1) return pool[0];
+
+  const historico = await obterHistoricoTipos(10);
+  const contagens = pool.map(tipo => {
+    const doTipo = historico.filter(h => h.tipo === tipo);
+    return { tipo, count: doTipo.length, ultima: doTipo.reduce((m, h) => Math.max(m, h.ts), 0) };
+  });
+  // menos feito recentemente primeiro; empate → o que há mais tempo não é feito
+  contagens.sort((a, b) => a.count - b.count || a.ultima - b.ultima);
+  return contagens[0].tipo;
 }
 
 const TIPOS_V2 = ['Recovery', 'Endurance', 'Tempo', 'Sweet Spot', 'Threshold', 'Over-Under', 'VO2 Max', 'Anaerobic', 'Sprint'];
@@ -2658,7 +2702,7 @@ async function analyzeAndRecommendV2() {
   }
 
   try {
-    const tipoRecomendado = calcularTipoRecomendadoV2();
+    const tipoRecomendado = await calcularTipoRecomendadoV2();
     const outrosTipos     = TIPOS_V2.filter(t => t !== tipoRecomendado);
 
     // 1. Rascunhos locais para os 8 tipos não-recomendados — instantâneo, sem IA
@@ -2923,6 +2967,7 @@ function downloadZWOV2(workoutId) {
   URL.revokeObjectURL(url);
   a.remove();
   showAlert('✅ Ficheiro .zwo (v2) descarregado!', 'success');
+  registarTipoGerado(workout.title);
 }
 
 async function uploadToMyWhooshV2(workoutId) {
@@ -2943,6 +2988,7 @@ async function uploadToMyWhooshV2(workoutId) {
     if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
     if (btn) { btn.textContent = '✅'; btn.classList.remove('draft-mw'); }
     showAlert(`✅ "${workout.title}" enviado para o MyWhoosh!`, 'success');
+    registarTipoGerado(workout.title);
   } catch(err) {
     if (btn) { btn.disabled = false; btn.textContent = '📤 MW'; }
     showAlert('❌ Erro ao enviar para MyWhoosh: ' + err.message, 'error');
@@ -4744,6 +4790,38 @@ async function gerarFundoFotoIA(w, metrics) {
   }
 }
 
+// ── Repositório de fotos de fundo (story-bg/) ──────────────────────────────
+// Convenção: story-bg/story-bg-1.jpg, story-bg-2.jpg, ... até IG_BG_MAX.
+// Sem custos, sem IA — só escolhe ao acaso uma foto que exista.
+const IG_BG_MAX = 30;
+
+function igShuffledIndexes(n) {
+  const arr = Array.from({ length: n }, (_, i) => i + 1);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function igTentarCarregarImagem(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload  = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = url;
+  });
+}
+
+async function igEscolherFotoAleatoria() {
+  const ordem = igShuffledIndexes(IG_BG_MAX);
+  for (const n of ordem) {
+    const url = `/story-bg/story-bg-${n}.jpg`;
+    if (await igTentarCarregarImagem(url)) return url;
+  }
+  return null;
+}
+
 async function criarStoryInstagram(idx) {
   const w = igListaCache[idx];
   if (!w) return;
@@ -4754,7 +4832,7 @@ async function criarStoryInstagram(idx) {
   const statusEl    = document.getElementById('story-loading-status');
   modal.style.display = 'flex';
   btns.style.display  = 'none';
-  body.innerHTML = `<div class="story-loading"><div class="spinner"></div><div class="loading-label">A gerar story...</div><div class="loading-sub" id="story-loading-status">A gerar imagem de fundo (pode demorar até 40s)...</div></div>`;
+  body.innerHTML = `<div class="story-loading"><div class="spinner"></div><div class="loading-label">A gerar story...</div><div class="loading-sub" id="story-loading-status">A escolher fundo...</div></div>`;
 
   try {
     const corr   = (appState.hrCorrections || {})[w.id] || {};
@@ -4769,25 +4847,23 @@ async function criarStoryInstagram(idx) {
     const canvas = document.getElementById('story-canvas');
     let legenda, viaIA, avisoFundo = false, erroFundo = '';
 
-    const fundo = await gerarFundoFotoIA(w, metrics);
+    const fotoUrl = await igEscolherFotoAleatoria();
     let style;
-    if (fundo.ok) {
+    if (fotoUrl) {
       style = 'photo';
       canvas.className = 'story-canvas story-style-photo';
-      canvas.style.backgroundImage = `url(data:${fundo.mimeType};base64,${fundo.imagemBase64})`;
-      if (fundo.legenda) { legenda = fundo.legenda; viaIA = true; }
-      else { if (statusEl) statusEl.textContent = 'A escrever legenda...'; const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA; }
+      canvas.style.backgroundImage = `url(${fotoUrl})`;
     } else {
       avisoFundo = true;
-      erroFundo = fundo.erro || 'motivo desconhecido';
+      erroFundo = 'sem fotos em story-bg/ — adiciona story-bg-1.jpg, story-bg-2.jpg, etc.';
       style = IG_STYLES[Math.floor(Math.random() * IG_STYLES.length)];
       canvas.className = 'story-canvas story-style-' + style;
       canvas.style.backgroundImage = '';
-      if (statusEl) statusEl.textContent = 'A escrever legenda...';
-      const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA;
     }
+    if (statusEl) statusEl.textContent = 'A escrever legenda...';
+    const r = await gerarLegendaStoryIA(w, metrics); legenda = r.texto; viaIA = r.viaIA;
 
-    if (avisoFundo) showAlert(`⚠️ Fundo IA falhou: ${erroFundo}`);
+    if (avisoFundo) showAlert(`⚠️ Fundo: ${erroFundo}`);
     if (!viaIA) showAlert('⚠️ Não foi possível gerar a legenda via IA — foi usada uma frase de recurso.');
 
     document.getElementById('story-date').textContent    = formatDate(w.start_date_local);
@@ -4816,7 +4892,7 @@ async function criarStoryInstagram(idx) {
       igStoryBlob   = blob;
       igStoryObjUrl = URL.createObjectURL(blob);
       const avisos = [];
-      if (avisoFundo) avisos.push(`⚠️ Fundo IA falhou: ${erroFundo}`);
+      if (avisoFundo) avisos.push(`⚠️ Fundo: ${erroFundo}`);
       if (!viaIA) avisos.push('⚠️ Legenda não gerada por IA — foi usada uma frase de recurso.');
       const avisoHtml = avisos.length
         ? `<div style="font-size:12px;color:var(--red);background:var(--red-dim);border:0.5px solid rgba(192,57,43,0.25);border-radius:8px;padding:8px 10px;margin-bottom:12px">${avisos.join('<br>')}</div>`
