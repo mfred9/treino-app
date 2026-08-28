@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v129 - Dashboard Inteligente</title>
+<title>Treino App v131 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -81,16 +81,6 @@ header {
 .sync-time { color: rgba(232,93,4,0.8); }
 .header-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.ftp-pill {
-  background: var(--orange);
-  border-radius: 6px; padding: 5px 12px;
-  display: flex; align-items: center; gap: 4px;
-  cursor: text;
-}
-.ftp-lbl { font-size: 11px; color: rgba(255,255,255,0.7); font-family: 'JetBrains Mono', monospace; }
-.ftp-row { display: flex; align-items: baseline; gap: 2px; }
-.ftp-val { font-size: 17px; font-weight: 600; color: #fff; line-height: 1; }
-.ftp-unit { font-size: 12px; color: rgba(255,255,255,0.7); }
 .ftp-status { font-size: 11px; color: rgba(255,255,255,0.6); margin-top: 1px; font-family: 'JetBrains Mono', monospace; }
 .ftp-status.manual { color: rgba(255,255,255,0.9); }
 .ftp-status.synced { color: rgba(255,255,255,0.6); }
@@ -233,8 +223,6 @@ main { max-width: 1400px; margin: 0 auto; }
 .ml { font-size: 11px; color: rgba(245,242,235,0.45); text-transform: uppercase; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace; margin-bottom: 3px; }
 .mv { font-family: 'Bebas Neue', sans-serif; font-size: 40px; color: var(--paper); letter-spacing: -1px; line-height: 1; }
 .mv.or { color: var(--orange); }
-.mv.re { color: #ff6b6b; }
-.mv.gr { color: #4ade80; }
 .mv.am { color: #fbbf24; }
 .ms { font-size: 11px; color: rgba(245,242,235,0.5); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
 
@@ -303,7 +291,6 @@ main { max-width: 1400px; margin: 0 auto; }
   transition: border-color 0.15s;
 }
 .wk-card:hover { border-color: var(--orange-brd); }
-.wk-card.recommended { background: var(--orange-dim); border-color: var(--orange-brd); }
 .wk-card.draft {
   background: rgba(148,163,184,0.05);
   border-color: rgba(148,163,184,0.35);
@@ -322,9 +309,6 @@ main { max-width: 1400px; margin: 0 auto; }
 }
 .wk-title { font-size: 17px; font-weight: 600; color: var(--ink); letter-spacing: -0.2px; }
 .wk-pct   { font-size: 13px; color: var(--orange); font-family: 'JetBrains Mono', monospace; margin-top: 1px; }
-
-.wk-bars { display: flex; gap: 1.5px; height: 26px; align-items: flex-end; flex: 1; min-width: 0; }
-.wb      { border-radius: 1px 1px 0 0; min-width: 3px; flex-shrink: 0; }
 
 .wk-right {
   display: flex; flex-direction: column;
@@ -421,16 +405,6 @@ main { max-width: 1400px; margin: 0 auto; }
   transition: opacity 0.15s;
 }
 .wk-detail-btn-zwo:hover { opacity: 0.88; }
-.wk-detail-btn-mw {
-  flex: 1; background: var(--orange); border: none;
-  border-radius: 7px; padding: 9px;
-  font-size: 13px; font-weight: 600;
-  color: #fff; cursor: pointer;
-  font-family: 'Outfit', sans-serif;
-  opacity: 0.75;
-  transition: opacity 0.15s;
-}
-.wk-detail-btn-mw:hover { opacity: 1; }
 
 /* Empty state */
 .empty-state { text-align: center; padding: 3rem; color: var(--muted); }
@@ -531,7 +505,6 @@ tbody tr:hover td { background: var(--paper3); }
   padding-bottom: 6px;
   border-bottom: 0.5px solid var(--border);
 }
-.ivb { border-radius: 2px 2px 0 0; }
 
 .rec-struct {
   font-size: 13px; color: var(--muted); line-height: 1.75;
@@ -782,24 +755,6 @@ canvas.feat-chart { width: 100% !important; }
 .cal-workout.done { background: var(--green-dim); color: var(--green); border: 0.5px solid var(--green-brd); }
 .cal-workout.rest { background: var(--border2); color: var(--muted3); }
 
-.ai-history-item {
-  background: var(--paper3); border: 0.5px solid var(--border);
-  border-radius: 8px; padding: 11px 14px; margin-bottom: 7px;
-}
-.ai-history-item:hover { border-color: var(--orange-brd); }
-.ai-history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.ai-history-date   { font-size: 12px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
-.ai-history-rec    { font-size: 20px; font-weight: 600; color: var(--orange); background: var(--orange-dim); border: 0.5px solid var(--orange-brd); padding: 2px 9px; border-radius: 8px; }
-.ai-history-just   { font-size: 13px; color: var(--muted); line-height: 1.65; }
-
-.compare-row  { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 9px; }
-.compare-lbl  { font-size: 20px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; font-weight: 500; font-family: 'JetBrains Mono', monospace; }
-.compare-val  { font-size: 15px; color: var(--muted2); }
-.compare-delta { font-size: 13px; padding: 2px 8px; border-radius: 6px; display: inline-block; margin-top: 3px; }
-.compare-delta.ok   { background: var(--green-dim); color: var(--green); }
-.compare-delta.warn { background: rgba(217,119,6,0.1); color: var(--gold); }
-.compare-delta.bad  { background: var(--red-dim); color: var(--red); }
-
 .tsb-forecast { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
 .tsb-day { background: var(--paper3); border: 0.5px solid var(--border); border-radius: 6px; padding: 8px 9px; text-align: center; flex: 1; min-width: 55px; }
 .tsb-day:hover { border-color: var(--orange-brd); }
@@ -865,10 +820,7 @@ footer {
   .header-sync  { display: none; }
   .header-week  { display: none !important; }
   .header-controls { flex-wrap: nowrap; gap: 6px; margin-left: auto; }
-  .ftp-pill { padding: 5px 10px; }
-  .ftp-lbl  { font-size: 20px; }
-  .ftp-val, input#ftp-input { font-size: 20px; width: 36px; }
-  .ftp-unit { font-size: 17px; }
+  input#ftp-input { font-size: 20px; width: 36px; }
   .ftp-status { display: none; }
   .btn-analyze { font-size: 17px; padding: 7px 10px; }
   .avatar { display: none; }
@@ -920,7 +872,6 @@ footer {
 
   /* Features */
   .feat-section { border-radius: 0; border-left: none; border-right: none; margin-bottom: 8px; }
-  .compare-row { grid-template-columns: 1fr; }
   .cal-day { padding: 4px 3px; min-height: 55px; }
   .cal-day-name { font-size: 9px; }
   .rec-title { font-size: 40px; }
@@ -945,7 +896,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v129</div>
+      <div class="header-title">TREINO <em>APP</em> v131</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -970,6 +921,10 @@ footer {
       <div class="hw-item">
         <div class="hw-lbl">TSS</div>
         <div class="hw-val" id="hw-tss">—</div>
+      </div>
+      <div class="hw-item">
+        <div class="hw-lbl">Tempo</div>
+        <div class="hw-val" id="hw-time">—</div>
       </div>
     </div>
     <div class="header-controls">
@@ -1384,11 +1339,6 @@ footer {
           <div class="metric-sub" id="feat-load-delta-sub">TSS esta semana vs anterior</div>
         </div>
         <div class="metric-card">
-          <div class="metric-lbl">Monotonia de treino</div>
-          <div class="metric-val" id="feat-monotony">---</div>
-          <div class="metric-sub" id="feat-monotony-sub">Últimas 4 semanas</div>
-        </div>
-        <div class="metric-card">
           <div class="metric-lbl">Fase de treino</div>
           <div class="metric-val" id="feat-fase" style="font-size:16px">---</div>
           <div class="metric-sub" id="feat-fase-sub">Últimos 21 dias</div>
@@ -1425,6 +1375,10 @@ footer {
         <div>
           <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">TSS</div>
           <div style="font-size:22px;font-weight:700;color:var(--muted2);letter-spacing:-0.5px;line-height:1" id="weekly-current-tss">—</div>
+        </div>
+        <div>
+          <div style="font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:3px">Tempo</div>
+          <div style="font-size:22px;font-weight:700;color:var(--muted2);letter-spacing:-0.5px;line-height:1" id="weekly-current-time">—</div>
         </div>
       </div>
 
@@ -1471,24 +1425,12 @@ footer {
       <canvas id="chart-fitness" class="feat-chart" height="180"></canvas>
     </div>
     <div class="feat-section">
-      <div class="feat-section-title">Distribuição de Zonas — Últimas 4 semanas</div>
-      <canvas id="chart-zones" class="feat-chart" height="140"></canvas>
-    </div>
-    <div class="feat-section">
-      <div class="feat-section-title">Monotonia de Treino — Tendência 4 semanas</div>
-      <canvas id="chart-monotony" class="feat-chart" height="120"></canvas>
-    </div>
-    <div class="feat-section">
       <div class="feat-section-title">Evolução FTP / eFTP</div>
       <canvas id="chart-ftp" class="feat-chart" height="120"></canvas>
       <div id="chart-ftp-empty" style="text-align:center;color:var(--text-3);font-size:12px;padding:20px 0;display:none">Dados insuficientes para mostrar evolução</div>
     </div>
 
     <div class="section-label">IA &amp; Análise</div>
-    <div class="feat-section">
-      <div class="feat-section-title">Histórico de Análises IA</div>
-      <div id="feat-ai-history"><div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">A carregar...</div></div>
-    </div>
     <div class="feat-section">
       <div class="feat-section-title">Semana de Treino</div>
       <div class="cal-nav">
@@ -1497,10 +1439,6 @@ footer {
         <button class="cal-nav-btn" onclick="calNav(+1)">›</button>
       </div>
       <div class="cal-grid" id="cal-grid"></div>
-    </div>
-    <div class="feat-section">
-      <div class="feat-section-title">Planeado vs Executado</div>
-      <div id="feat-compare"><div style="color:var(--muted);font-size:12px;text-align:center;padding:20px 0">Gera e executa um treino para ver a comparação</div></div>
     </div>
 
     <!-- Análise pós-treino com IA -->
@@ -1884,12 +1822,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v129 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v131 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v129"></script>
+<script src="app.js?v131"></script>
 </body>
 </html>

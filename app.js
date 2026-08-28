@@ -678,136 +678,13 @@ function buildRecCard(rec, icons) {
     </div>
     <div style="font-size:12px;color:var(--muted);padding:8px 0;border-top:1px solid var(--border);margin-top:4px;line-height:1.6">${calcHidratacao(rec)}</div>
     <div class="btn-row">
-      <button class="btn-amber" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
-      <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar para MyWhoosh</button>
+      <button class="btn-amber" onclick="downloadZWOV2(${rec.id})">📥 Exportar .zwo</button>
+      <button class="btn-ghost" id="btn-upload-${rec.id}" onclick="uploadToMyWhooshV2(${rec.id})">📤 Enviar para MyWhoosh</button>
     </div>
     <div class="upload-status" id="upload-status-${rec.id}"></div>`;
 }
 
-function buildWkCard(rec, icons) {
-  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
-  const isRec = rec.isRecomendado;
-  const miniViz = buildIntervalBars(rec, 26);
-
-  return `
-    <div class="wk-card${isRec ? ' recommended' : ''}" id="wk-card-${rec.id}">
-      <div class="wk-main">
-        <div>
-          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title}${isRec ? ' ⭐' : ''} ${fallbackNote}</div>
-          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
-        </div>
-        <div style="flex:1;min-width:0;padding:0 4px">${miniViz}</div>
-        <div class="wk-right">
-          <div class="wk-meta-row">
-            <div class="wk-tss">${rec.tss} TSS</div>
-            <div class="wk-dur">${rec.duration}min</div>
-          </div>
-          <div class="wk-btns">
-            <button class="wk-btn-zwo" onclick="downloadZWO(${rec.id})">📥 .zwo</button>
-            <button class="wk-btn-mw" id="btn-upload-${rec.id}" onclick="uploadToMyWhoosh(${rec.id})">📤 MW</button>
-            <button class="wk-btn-detail" id="wk-detail-btn-${rec.id}" onclick="toggleWkDetail(${rec.id})">▼ Detalhes</button>
-          </div>
-        </div>
-      </div>
-      <div class="wk-detail${isRec ? ' open' : ''}" id="wk-detail-${rec.id}">
-        <div class="wk-struct">${rec.description}</div>
-        ${rec.justificacao ? `<div class="wk-just">${rec.justificacao}</div>` : ''}
-        ${rec.explicacao_blocos ? `
-          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
-          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
-        <div class="wk-detail-btns">
-          <button class="wk-detail-btn-zwo" onclick="downloadZWO(${rec.id})">📥 Exportar .zwo</button>
-          <button class="wk-detail-btn-mw" onclick="uploadToMyWhoosh(${rec.id})">📤 Enviar MyWhoosh</button>
-        </div>
-        <div class="upload-status" id="upload-status-${rec.id}"></div>
-      </div>
-    </div>`;
-}
-
-function toggleWkDetail(id) {
-  const detail = document.getElementById(`wk-detail-${id}`);
-  const btn    = document.getElementById(`wk-detail-btn-${id}`);
-  if (!detail || !btn) return;
-  const isOpen = detail.classList.contains('open');
-  detail.classList.toggle('open', !isOpen);
-  btn.classList.toggle('open', !isOpen);
-  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
-}
-
 // ── Análise + Recomendações ───────────────────────────────────────────────────
-
-// ── Upload MyWhoosh ───────────────────────────────────────────────────────────
-async function uploadToMyWhoosh(workoutId) {
-  const workout = (appState.recommendations||[]).find(r => r.id === workoutId);
-  if (!workout) { showAlert('Treino não encontrado'); return; }
-
-  const btn    = document.getElementById(`btn-upload-${workoutId}`);
-  const status = document.getElementById(`upload-status-${workoutId}`);
-  btn.disabled = true;
-  btn.textContent = '⏳ A enviar...';
-  status.className = 'upload-status';
-
-  try {
-    const res  = await fetch(`${API_BASE}/mywhoosh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'upload', workout, ftp: getActiveFtp()||200 })
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
-    btn.textContent = '✅ Enviado!';
-    status.className = 'upload-status success';
-    status.textContent = data.message || 'Treino enviado!';
-    // Guardar treino planeado para comparação (mesmo que no ZWO)
-    appState.lastPlannedWorkout = {
-      ts:       new Date().toISOString(),
-      title:    workout.title,
-      duration: workout.duration,
-      tss:      workout.tss,
-      intensity:workout.intensity,
-      power:    workout.power
-    };
-    saveState();
-  } catch(err) {
-    btn.disabled = false;
-    btn.textContent = workout.isRecomendado ? '📤 Enviar para MyWhoosh' : '📤 MyWhoosh';
-    status.className = 'upload-status error';
-    status.textContent = '❌ ' + err.message;
-  }
-}
-
-// ── Download ZWO ──────────────────────────────────────────────────────────────
-async function downloadZWO(workoutId) {
-  const workout = (appState.recommendations||[]).find(r => r.id === workoutId);
-  if (!workout) { showAlert('Treino não encontrado'); return; }
-
-  if (!workout.zwoContent) {
-    showAlert('Ficheiro ZWO não disponível para este treino — gera novamente.');
-    return;
-  }
-
-  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = `${todayPrefix()}_${workout.title.replace(/\s+/g,'-')}-${workout.duration}min-${workout.power}W.zwo`;
-  document.body.appendChild(a);
-  a.click();
-  URL.revokeObjectURL(url);
-  a.remove();
-
-  // Guardar treino planeado para comparação
-  appState.lastPlannedWorkout = {
-    ts:       new Date().toISOString(),
-    title:    workout.title,
-    duration: workout.duration,
-    tss:      workout.tss,
-    intensity:workout.intensity,
-    power:    workout.power
-  };
-  saveState();
-  showAlert('✅ Ficheiro .zwo descarregado!', 'success');
-}
 
 // ── Last sync ─────────────────────────────────────────────────────────────────
 function updateLastSyncUI() {
@@ -1153,12 +1030,8 @@ function renderFeatures() {
   renderWeeklyTable();
   renderVolumeChart();
   renderFitnessChart();
-  renderZonesChart();
-  renderMonotonyChart();
   renderFtpChart();
   renderCalendar();
-  renderAiHistory();
-  renderCompare();
   renderPesoChart();
   renderTsbForecast();
 
@@ -1220,35 +1093,6 @@ function renderMetrics() {
     deltaSubEl.textContent = 'Sem dados da semana anterior';
   }
 
-  // Nº 3 — monotonia (valor actual)
-  const last28 = workouts
-    .filter(w => new Date(w.start_date_local) >= new Date(today.getTime() - 28 * 86400000))
-    .map(w => w.icu_training_load || 0);
-
-  const monoEl    = document.getElementById('feat-monotony');
-  const monoSubEl = document.getElementById('feat-monotony-sub');
-  if (last28.length >= 7) {
-    const { monotony, label } = calcMonotony(last28);
-    monoEl.textContent    = monotony.toFixed(2);
-    monoEl.className      = `metric-val ${monotony > 2 ? 'red' : monotony > 1.5 ? 'amber' : 'green'}`;
-    monoSubEl.textContent = `${label} — ${last28.length} sessões (28 dias)`;
-  } else {
-    monoEl.textContent    = '---';
-    monoEl.className      = 'metric-val';
-    monoSubEl.textContent = 'Dados insuficientes';
-  }
-}
-
-function calcMonotony(tssList) {
-  // Preencher dias sem treino com 0 para ter array de 28 valores diários
-  const daily = Array(28).fill(0);
-  const today = new Date(); today.setHours(0,0,0,0);
-  tssList.forEach(tss => { if (tss > 0) daily[Math.floor(Math.random() * 28)] = tss; });
-  const avg = daily.reduce((s, v) => s + v, 0) / 28;
-  const sd  = Math.sqrt(daily.reduce((s, v) => s + Math.pow(v - avg, 2), 0) / 28);
-  const mon = sd > 0 ? avg / sd : 0;
-  const label = mon > 2 ? 'Alta ⚠️' : mon > 1.5 ? 'Moderada' : 'Baixa ✓';
-  return { monotony: mon, label };
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1311,103 +1155,6 @@ function renderFitnessChart() {
       ]
     },
     options: chartOptions({ yLabel: '', zero: true })
-  });
-}
-
-// ═══════════════════════════════════════════════════════════
-// ── 5. GRÁFICO DISTRIBUIÇÃO DE ZONAS ────────────────────────
-// ═══════════════════════════════════════════════════════════
-let chartZones = null;
-function renderZonesChart() {
-  const workouts = appState.workouts || [];
-  const cutoff   = new Date(Date.now() - 28 * 86400000);
-  const recent   = workouts.filter(w => new Date(w.start_date_local) >= cutoff);
-
-  // Acumular tempo por zona (segundos)
-  const zoneTimes = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0, Z6: 0 };
-  recent.forEach(w => {
-    if (w.icu_zone_times && Array.isArray(w.icu_zone_times)) {
-      const z = w.icu_zone_times;
-      zoneTimes.Z1 += z[0] || 0;
-      zoneTimes.Z2 += z[1] || 0;
-      zoneTimes.Z3 += z[2] || 0;
-      zoneTimes.Z4 += z[3] || 0;
-      zoneTimes.Z5 += z[4] || 0;
-      zoneTimes.Z6 += (z[5] || 0) + (z[6] || 0);
-    }
-  });
-
-  const total = Object.values(zoneTimes).reduce((s, v) => s + v, 0);
-  const labels = ['Z1 Recovery', 'Z2 Endurance', 'Z3 Tempo', 'Z4 Sweet Spot', 'Z5 Threshold', 'Z6+ VO2+'];
-  const data   = Object.values(zoneTimes).map(v => total > 0 ? parseFloat((v / total * 100).toFixed(1)) : 0);
-  const colors = ['#64748b','#3b82f6','#8b5cf6','#F59E0B','#f97316','#ef4444'];
-
-  const ctx = document.getElementById('chart-zones').getContext('2d');
-  if (chartZones) chartZones.destroy();
-  chartZones = new Chart(ctx, {
-    type: 'bar',
-    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 4, borderSkipped: false }] },
-    options: {
-      ...chartOptions({ yLabel: '%' }),
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.raw}%` } } }
-    }
-  });
-}
-
-// ═══════════════════════════════════════════════════════════
-// ── 3/GRÁFICO. MONOTONIA — TENDÊNCIA 4 SEMANAS ──────────────
-// ═══════════════════════════════════════════════════════════
-let chartMonotony = null;
-function renderMonotonyChart() {
-  const workouts = appState.workouts || [];
-  const today    = new Date(); today.setHours(0,0,0,0);
-  const labels   = [], data = [];
-
-  for (let w = 3; w >= 0; w--) {
-    const end   = new Date(today.getTime() - w * 7 * 86400000);
-    const start = new Date(end.getTime() - 7 * 86400000);
-    const week  = workouts
-      .filter(x => { const d = new Date(x.start_date_local); return d >= start && d < end; })
-      .map(x => x.icu_training_load || 0);
-
-    const label = `S-${w === 0 ? 'actual' : w}`;
-    labels.push(label);
-    if (week.length >= 3) {
-      const { monotony } = calcMonotony(week);
-      data.push(parseFloat(monotony.toFixed(2)));
-    } else {
-      data.push(null);
-    }
-  }
-
-  const ctx = document.getElementById('chart-monotony').getContext('2d');
-  if (chartMonotony) chartMonotony.destroy();
-  chartMonotony = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels,
-      datasets: [{
-        label: 'Monotonia',
-        data,
-        borderColor: '#8b5cf6',
-        backgroundColor: 'rgba(139,92,246,0.1)',
-        borderWidth: 2, pointRadius: 5,
-        pointBackgroundColor: data.map(v => v > 2 ? '#ef4444' : v > 1.5 ? '#F59E0B' : '#4ade80'),
-        tension: 0.3
-      }]
-    },
-    options: {
-      ...chartOptions({ yLabel: '' }),
-      plugins: {
-        legend: { display: false },
-        annotation: {
-          annotations: {
-            high: { type: 'line', yMin: 2, yMax: 2, borderColor: 'rgba(239,68,68,0.4)', borderWidth: 1, borderDash: [4,3] },
-            mod:  { type: 'line', yMin: 1.5, yMax: 1.5, borderColor: 'rgba(245,158,11,0.4)', borderWidth: 1, borderDash: [4,3] }
-          }
-        }
-      }
-    }
   });
 }
 
@@ -1523,130 +1270,6 @@ function renderCalendar() {
     el.innerHTML = inner;
     grid.appendChild(el);
   }
-}
-
-// ═══════════════════════════════════════════════════════════
-// ── 7. HISTÓRICO ANÁLISES IA (Redis) ────────────────────────
-// ═══════════════════════════════════════════════════════════
-async function renderAiHistory() {
-  const container = document.getElementById('feat-ai-history');
-  try {
-    const res  = await fetch(`${API_BASE}/utils`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'get_history' })
-    });
-    const data = await res.json();
-    const history = data.history || [];
-
-    if (!history.length) {
-      container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Ainda não existem análises guardadas</div>';
-      return;
-    }
-
-    container.innerHTML = history.slice(0, 7).map(item => `
-      <div class="ai-history-item">
-        <div class="ai-history-header">
-          <div class="ai-history-date">📅 ${new Date(item.ts).toLocaleDateString('pt-PT', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}</div>
-          <div class="ai-history-rec">⭐ ${item.recomendado}</div>
-        </div>
-        <div class="ai-history-just">${item.justificacao || '—'}</div>
-        <div style="font-size:10px;color:var(--muted2);margin-top:4px">CTL ${item.ctl||'?'} · ATL ${item.atl||'?'} · TSB ${item.tsb||'?'} · ${item.model||'?'}</div>
-      </div>`).join('');
-  } catch(e) {
-    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Erro ao carregar histórico</div>';
-  }
-}
-
-// Guardar análise no Redis após gerar recomendações
-async function saveAnalysisToHistory(analise, athleteData, model) {
-  try {
-    await fetch(`${API_BASE}/utils`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        secret: CONFIG.uploadSecret,
-        action: 'save_history',
-        entry: {
-          ts:           new Date().toISOString(),
-          recomendado:  analise.recomendado,
-          justificacao: analise.justificacao_detalhada,
-          analise_geral:analise.analise_geral,
-          ctl:          Math.round(athleteData.ctl || 0),
-          atl:          Math.round(athleteData.atl || 0),
-          tsb:          Math.round((athleteData.ctl||0) - (athleteData.atl||0)),
-          model
-        }
-      })
-    });
-  } catch(e) { console.warn('Erro ao guardar histórico IA:', e.message); }
-}
-
-// ═══════════════════════════════════════════════════════════
-// ── 8. COMPARAÇÃO PLANEADO VS EXECUTADO ─────────────────────
-// ═══════════════════════════════════════════════════════════
-function renderCompare() {
-  const container = document.getElementById('feat-compare');
-  const planned   = appState.lastPlannedWorkout; // guardado quando se gera ZWO
-  const workouts  = appState.workouts || [];
-
-  if (!planned) {
-    container.innerHTML = '<div style="color:var(--text-3);font-size:12px;text-align:center;padding:20px 0">Gera e exporta um treino para ver a comparação</div>';
-    return;
-  }
-
-  // Procurar treino executado no mesmo dia ou no dia seguinte
-  const planDate = new Date(planned.ts); planDate.setHours(0,0,0,0);
-  const executed = workouts.find(w => {
-    const d = new Date(w.start_date_local); d.setHours(0,0,0,0);
-    return Math.abs(d - planDate) <= 86400000;
-  });
-
-  if (!executed) {
-    container.innerHTML = `
-      <div class="ai-history-item">
-        <div class="ai-history-header">
-          <div class="ai-history-date">📋 Planeado: ${planDate.toLocaleDateString('pt-PT')}</div>
-          <div class="ai-history-rec">${planned.title}</div>
-        </div>
-        <div style="color:var(--text-3);font-size:12px;margin-top:6px">Ainda não encontrado treino executado nesta data no Intervals.icu</div>
-      </div>`;
-    return;
-  }
-
-  const execMins  = Math.round((executed.moving_time || executed.elapsed_time || 0) / 60);
-  const execNP    = Math.round(executed.icu_weighted_avg_watts || 0);
-  const execTSS   = Math.round(executed.icu_training_load || 0);
-  const execIF    = executed.icu_intensity ? executed.icu_intensity.toFixed(2) : '—';
-  const planIF    = planned.intensity ? (planned.intensity / 100).toFixed(2) : '—';
-
-  const durDelta  = execMins - planned.duration;
-  const tssDelta  = execTSS  - planned.tss;
-
-  const deltaClass = (v, tol) => Math.abs(v) <= tol ? 'ok' : Math.abs(v) <= tol*2 ? 'warn' : 'bad';
-  const sign = v => v >= 0 ? `+${v}` : `${v}`;
-
-  container.innerHTML = `
-    <div class="ai-history-item">
-      <div class="ai-history-header">
-        <div class="ai-history-date">📋 ${planDate.toLocaleDateString('pt-PT')}</div>
-        <div class="ai-history-rec">${planned.title}</div>
-      </div>
-      <div class="compare-row" style="margin-top:10px">
-        <div class="compare-col">
-          <div class="compare-lbl">Planeado</div>
-          <div class="compare-val">${planned.duration}min · ${planned.tss} TSS · IF ${planIF}</div>
-        </div>
-        <div class="compare-col">
-          <div class="compare-lbl">Executado</div>
-          <div class="compare-val">${execMins}min · ${execTSS} TSS · IF ${execIF} · ${execNP}W</div>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-        <span class="compare-delta ${deltaClass(durDelta,5)}">Duração: ${sign(durDelta)}min</span>
-        <span class="compare-delta ${deltaClass(tssDelta,10)}">TSS: ${sign(tssDelta)}</span>
-      </div>
-    </div>`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1837,6 +1460,7 @@ function renderWeeklyTable() {
     const elev = isEmpty ? '0 m'   : Math.round(w.elev) + ' m';
     const acts = isEmpty ? '0'     : w.acts;
     const tss  = isEmpty ? '0'     : Math.round(w.tss);
+    const time = isEmpty ? '0min'  : (w.time > 0 ? fmtDuration(w.time) : '0min');
 
     // Features header
     if (header) {
@@ -1846,6 +1470,7 @@ function renderWeeklyTable() {
       document.getElementById('weekly-current-elev').textContent  = elev;
       document.getElementById('weekly-current-acts').textContent  = acts;
       document.getElementById('weekly-current-tss').textContent   = tss;
+      document.getElementById('weekly-current-time').textContent  = time;
     }
 
     // Global header (desktop)
@@ -1856,6 +1481,7 @@ function renderWeeklyTable() {
       document.getElementById('hw-elev').textContent  = elev;
       document.getElementById('hw-acts').textContent  = acts;
       document.getElementById('hw-tss').textContent   = tss;
+      document.getElementById('hw-time').textContent  = time;
     }
   }
 
@@ -1934,6 +1560,11 @@ function renderWeeklyHeaderFromState() {
   function fmtDate(d) {
     return d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
   }
+  function fmtDuration(secs) {
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    return h > 0 ? `${h}h${m > 0 ? m + 'min' : ''}` : `${m}min`;
+  }
 
   const today     = new Date(); today.setHours(0,0,0,0);
   const wsStart   = getWeekStart(today);
@@ -1947,6 +1578,7 @@ function renderWeeklyHeaderFromState() {
   const km   = thisWeekWorkouts.reduce((s, w) => s + (w.distance||0)/1000, 0);
   const elev = thisWeekWorkouts.reduce((s, w) => s + (w.total_elevation_gain||0), 0);
   const tss  = thisWeekWorkouts.reduce((s, w) => s + (w.icu_training_load||0), 0);
+  const time = thisWeekWorkouts.reduce((s, w) => s + (w.moving_time || w.elapsed_time || 0), 0);
   const acts = thisWeekWorkouts.length;
 
   const hdrWeek = document.getElementById('header-week');
@@ -1958,6 +1590,7 @@ function renderWeeklyHeaderFromState() {
   document.getElementById('hw-elev').textContent  = Math.round(elev) + ' m';
   document.getElementById('hw-acts').textContent  = acts;
   document.getElementById('hw-tss').textContent   = Math.round(tss);
+  document.getElementById('hw-time').textContent  = time > 0 ? fmtDuration(time) : '0min';
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -4754,40 +4387,6 @@ function igZonesSvg(w, style) {
   }).join('');
   return `<div class="story-zones-title">Zonas de Potência</div>
     <svg width="${width}" height="34" viewBox="0 0 ${width} 34" style="border-radius:6px;overflow:hidden;display:block">${rects}</svg>`;
-}
-
-function igImagePrompt(w, metrics) {
-  const hora = w.start_date_local ? new Date(w.start_date_local).getHours() : 8;
-  const momento = hora < 7 ? 'madrugada, ainda escuro'
-    : hora < 11 ? 'manhã, luz suave e fria'
-    : hora < 17 ? 'meio do dia, luz forte'
-    : hora < 20 ? 'golden hour ao pôr-do-sol, luz quente' : 'noite, escuro com luzes artificiais';
-  const isRun = /run|corrida/i.test(w.type || '');
-
-  return `Fotografia realista e cinematográfica, estilo Strava/Instagram Story, proporção vertical 9:16, POV em terceira pessoa a média distância de um ${isRun ? 'corredor a correr numa estrada ou trilho' : 'ciclista de estrada ou XCO mountain bike numa estrada ou trilho de montanha'}, ${momento}. Um efeito de trilho/rasto brilhante em tom laranja âmbar (cor #e85d04), tipo luz longa exposição, a seguir o caminho percorrido no chão atrás do atleta, criando sensação de velocidade e energia. Grão de filme subtil, alto contraste, composição profissional de fotografia desportiva.
-IMPORTANTE: não incluas texto, números, letras, logótipos, marcas de água ou interfaces de nenhum tipo na imagem — apenas a fotografia.`;
-}
-
-async function gerarFundoFotoIA(w, metrics) {
-  const ifVal = w.icu_intensity || 0;
-  const tom = ifVal >= 0.85 ? 'foca-te no sofrimento e na intensidade do esforço'
-    : (ifVal && ifVal < 0.70) ? 'foca-te na recuperação e na consistência'
-    : 'foca-te no equilíbrio e na progressão';
-  const promptLegenda = `1 a 2 linhas curtas, em primeira pessoa, tom motivador e autêntico (não corporativo), sobre um treino de ${metrics.duracao}, potência média ${metrics.watts}W, TSS ${metrics.tss}, ${tom}. Português europeu. Sem hashtags, sem emojis, sem aspas, sem introduções.`;
-
-  try {
-    const res  = await fetch(`${API_BASE}/receitas`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ modo: 'story-photo', contextoImagem: igImagePrompt(w, metrics), promptLegenda })
-    });
-    const data = await res.json();
-    if (!res.ok || data.error || !data.imagemBase64) throw new Error(data.error || 'sem imagem');
-    return { ok: true, imagemBase64: data.imagemBase64, mimeType: data.mimeType || 'image/png', legenda: (data.legenda || '').trim() };
-  } catch (err) {
-    console.error('[instagram] falha ao gerar imagem de fundo IA:', err);
-    return { ok: false, erro: err.message };
-  }
 }
 
 // ── Repositório de fotos de fundo (story-bg/) ──────────────────────────────
