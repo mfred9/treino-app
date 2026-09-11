@@ -2277,7 +2277,10 @@ async function calcularTipoRecomendadoV2() {
   else if (tsb > 5)  pool = TIPOS_POOL.moderado;
   else               pool = TIPOS_POOL.base;
 
-  if (pool.length === 1) return pool[0];
+  if (pool.length === 1) {
+    appState.debugTipoRotacao = { tsb, pool, historico: [], contagens: [], escolhido: pool[0], motivo: 'pool com 1 único tipo (sem rotação necessária)' };
+    return pool[0];
+  }
 
   const historico = await obterHistoricoTipos(10);
   const contagens = pool.map(tipo => {
@@ -2286,7 +2289,29 @@ async function calcularTipoRecomendadoV2() {
   });
   // menos feito recentemente primeiro; empate → o que há mais tempo não é feito
   contagens.sort((a, b) => a.count - b.count || a.ultima - b.ultima);
+
+  appState.debugTipoRotacao = {
+    tsb, pool, historicoTotal: historico.length,
+    historicoUltimos: historico.slice(-10).map(h => `${h.tipo} (${new Date(h.ts).toLocaleDateString('pt-PT')})`),
+    contagens, escolhido: contagens[0].tipo
+  };
+  console.log('[rotação de tipos]', appState.debugTipoRotacao);
+
   return contagens[0].tipo;
+}
+
+function mostrarDebugRotacao() {
+  const d = appState.debugTipoRotacao;
+  if (!d) { showAlert('Ainda não há dados — gera uma recomendação primeiro.'); return; }
+  const linhas = [
+    `TSB: ${d.tsb}`,
+    `Pool: ${d.pool.join(', ')}`,
+    `Histórico total (10 dias): ${d.historicoTotal ?? 0} registo(s)`,
+    d.historicoUltimos?.length ? `Últimos: ${d.historicoUltimos.join(' · ')}` : 'Últimos: (vazio)',
+    d.contagens ? 'Contagens: ' + d.contagens.map(c => `${c.tipo}=${c.count}`).join(', ') : '',
+    `Escolhido: ${d.escolhido}${d.motivo ? ' — ' + d.motivo : ''}`
+  ].join('\n');
+  alert(linhas); // alert nativo, mais fácil de fazer print screen e ler tudo
 }
 
 const TIPOS_V2 = ['Recovery', 'Endurance', 'Tempo', 'Sweet Spot', 'Threshold', 'Over-Under', 'VO2 Max', 'Anaerobic', 'Sprint'];
