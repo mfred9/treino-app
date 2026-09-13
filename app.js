@@ -2315,13 +2315,15 @@ async function testarRedisRotacao() {
     });
     const dataRead = await resRead.json().catch(() => ({}));
     const encontrado = (dataRead.historico || []).some(h => h.tipo === tipoTeste);
+    const ultimosTipos = (dataRead.historico || []).slice(-8).map(h => `${h.tipo} (${new Date(h.ts).toLocaleString('pt-PT')})`).join('\n   ');
 
     alert(
       `TESTE DIRETO REDIS\n\n` +
       `0. Ping → versão: ${dataPing.versaoApi}\n\n` +
       `1. Escrita → status ${resWrite.status}, resposta: ${JSON.stringify(dataWrite)}\n\n` +
       `2. Leitura → status ${resRead.status}, redisAvailable: ${dataRead.redisAvailable}, total registos: ${(dataRead.historico||[]).length}\n\n` +
-      `3. O registo de teste apareceu na leitura? ${encontrado ? '✅ SIM — Redis funciona' : '❌ NÃO — algo está errado'}`
+      `3. O registo de teste apareceu na leitura? ${encontrado ? '✅ SIM — Redis funciona' : '❌ NÃO — algo está errado'}\n\n` +
+      `4. Últimos registos (reais + teste):\n   ${ultimosTipos || '(nenhum)'}`
     );
   } catch (err) {
     alert('❌ Erro no teste: ' + err.message);
@@ -2361,7 +2363,9 @@ async function calcularTipoRecomendadoV2() {
   return contagens[0].tipo;
 }
 
-function mostrarDebugRotacao() {
+async function mostrarDebugRotacao() {
+  showAlert('🔧 A recalcular ao vivo...');
+  await calcularTipoRecomendadoV2(); // força recálculo agora, não usa dados antigos
   const d = appState.debugTipoRotacao;
   if (!d) { showAlert('Ainda não há dados — gera uma recomendação primeiro.'); return; }
   const linhas = [
