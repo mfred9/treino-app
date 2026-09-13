@@ -2264,7 +2264,50 @@ function registarTipoGerado(tipo) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ modo: 'log-tipo', tipoRegistar: tipo })
-  }).catch(err => console.error('[tipos] falha ao registar tipo:', err));
+  })
+    .then(async res => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        console.error('[tipos] registo falhou:', res.status, data);
+        showAlert(`⚠️ Registo do tipo "${tipo}" falhou: ${data.error || (data.redisAvailable === false ? 'Redis indisponível' : 'erro desconhecido')}`);
+      } else {
+        console.log('[tipos] registado com sucesso:', tipo, data);
+      }
+    })
+    .catch(err => {
+      console.error('[tipos] falha de rede ao registar tipo:', err);
+      showAlert(`⚠️ Falha de rede ao registar tipo "${tipo}": ${err.message}`);
+    });
+}
+
+async function testarRedisRotacao() {
+  showAlert('🔧 A testar escrita + leitura no Redis...');
+  const tipoTeste = 'TESTE_' + Date.now();
+  try {
+    const resWrite = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'log-tipo', tipoRegistar: tipoTeste })
+    });
+    const dataWrite = await resWrite.json().catch(() => ({}));
+
+    const resRead = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'historico-tipos' })
+    });
+    const dataRead = await resRead.json().catch(() => ({}));
+    const encontrado = (dataRead.historico || []).some(h => h.tipo === tipoTeste);
+
+    alert(
+      `TESTE DIRETO REDIS\n\n` +
+      `1. Escrita → status ${resWrite.status}, resposta: ${JSON.stringify(dataWrite)}\n\n` +
+      `2. Leitura → status ${resRead.status}, redisAvailable: ${dataRead.redisAvailable}, total registos: ${(dataRead.historico||[]).length}\n\n` +
+      `3. O registo de teste apareceu na leitura? ${encontrado ? '✅ SIM — Redis funciona' : '❌ NÃO — algo está errado'}`
+    );
+  } catch (err) {
+    alert('❌ Erro no teste: ' + err.message);
+  }
 }
 
 async function calcularTipoRecomendadoV2() {
