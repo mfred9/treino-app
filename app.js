@@ -2281,9 +2281,26 @@ function registarTipoGerado(tipo) {
 }
 
 async function testarRedisRotacao() {
-  showAlert('🔧 A testar escrita + leitura no Redis...');
+  showAlert('🔧 A testar ping + escrita + leitura no Redis...');
   const tipoTeste = 'TESTE_' + Date.now();
   try {
+    const resPing = await fetch(`${API_BASE}/generate-recommendations-v2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'ping' })
+    });
+    const dataPing = await resPing.json().catch(() => ({}));
+
+    if (!dataPing.temLogTipo) {
+      alert(
+        `TESTE DIRETO REDIS\n\n` +
+        `0. Ping ao servidor → status ${resPing.status}, resposta: ${JSON.stringify(dataPing)}\n\n` +
+        `❌ O servidor está a correr uma versão ANTIGA do código (sem a função de rotação). ` +
+        `O ficheiro no GitHub/Vercel não corresponde ao que devia — precisa de novo deploy.`
+      );
+      return;
+    }
+
     const resWrite = await fetch(`${API_BASE}/generate-recommendations-v2`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2301,6 +2318,7 @@ async function testarRedisRotacao() {
 
     alert(
       `TESTE DIRETO REDIS\n\n` +
+      `0. Ping → versão: ${dataPing.versaoApi}\n\n` +
       `1. Escrita → status ${resWrite.status}, resposta: ${JSON.stringify(dataWrite)}\n\n` +
       `2. Leitura → status ${resRead.status}, redisAvailable: ${dataRead.redisAvailable}, total registos: ${(dataRead.historico||[]).length}\n\n` +
       `3. O registo de teste apareceu na leitura? ${encontrado ? '✅ SIM — Redis funciona' : '❌ NÃO — algo está errado'}`
