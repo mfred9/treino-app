@@ -4627,3 +4627,148 @@ function closeStoryModal() {
   document.getElementById('modal-story').style.display = 'none';
   document.getElementById('story-btn-share').style.display = '';
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DASHBOARD TESTE — bloco 100% aditivo. Não altera nenhuma função de produção
+// acima. Usa /api/generate-recommendations-v2-teste (endpoint isolado) para
+// comparar a qualidade do prompt com ACWR + táper de prova.
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function analyzeAndRecommendTeste() {
+  const ftp = getActiveFtp();
+  if (!ftp) { showAlert('⚠️ Introduz o teu FTP antes de gerar.'); return; }
+
+  const btn      = document.getElementById('btn-analyze-teste');
+  const duration = parseInt(document.getElementById('duration-select-teste')?.value || document.getElementById('duration-select').value);
+  const raceDate = document.getElementById('race-date-teste')?.value || null;
+  if (raceDate) localStorage.setItem('teste_raceDate', raceDate);
+
+  btn.disabled = true;
+  btn.textContent = '⟳ A sincronizar...';
+
+  try {
+    await fetchIntervalsData();
+  } catch (e) {
+    console.warn('[teste] Auto-sync falhou, continuando com dados em cache:', e.message);
+  }
+
+  const container = document.getElementById('teste-result-container');
+  if (container) container.innerHTML = `<div class="empty-state"><div class="empty-icon">🧪</div><p>A calcular tipo recomendado e a gerar treino...</p></div>`;
+
+  try {
+    btn.textContent = '⏳ A gerar...';
+    const tipoRecomendado = await calcularTipoRecomendadoV2(); // mesma lógica de rotação da produção — só o prompt difere
+
+    const res = await fetch(`${API_BASE}/generate-recommendations-v2-teste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        athleteData:    { ...(appState.athleteData||{}), ftp },
+        recentWorkouts: getWorkoutsWithCorrections(),
+        duration,
+        model:         selectedModel,
+        provider:      selectedProvider,
+        wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
+        tipoUnico:     tipoRecomendado,
+        focoCadencia:  localStorage.getItem('focoCadencia') || null,
+        raceDate
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Erro ao gerar treino (status ${res.status})`);
+
+    appState.recommendationTeste = { ...data.recommendation, id: 1, isRecomendado: true };
+    updateTesteUI(data.recommendation, data.acwr, data.taper);
+  } catch (err) {
+    console.error('analyzeAndRecommendTeste:', err);
+    showAlert('Erro (teste): ' + err.message);
+    const container = document.getElementById('teste-result-container');
+    if (container) container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🧪 Gerar recomendação (teste)';
+  }
+}
+
+function updateTesteUI(rec, acwr, taper) {
+  const container = document.getElementById('teste-result-container');
+  if (!container) return;
+
+  const icons = {
+    recovery:'🔄', endurance:'📊', tempo:'🎵',
+    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
+    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
+  };
+
+  const acwrBadge = acwr
+    ? `<span class="fallback-badge" style="background:${acwr.banda === 'RISCO ELEVADO' ? 'rgba(239,68,68,0.15)' : acwr.banda === 'atenção' ? 'rgba(245,158,11,0.15)' : 'rgba(74,222,128,0.15)'};color:${acwr.banda === 'RISCO ELEVADO' ? '#ef4444' : acwr.banda === 'atenção' ? '#f59e0b' : '#4ade80'};border-color:currentColor">ACWR ${acwr.valor} · ${acwr.banda}</span>`
+    : '';
+  const taperBadge = taper
+    ? `<span class="fallback-badge" style="background:rgba(59,130,246,0.15);color:#3b82f6;border-color:rgba(59,130,246,0.4)">🏁 ${taper.fase}</span>`
+    : '';
+
+  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
+  const miniViz = buildIntervalBars(rec, 26);
+
+  container.innerHTML = `
+    <div class="wk-card" id="wk-card-teste-1" style="max-width:520px">
+      <div class="wk-main">
+        <div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${acwrBadge}${taperBadge}${fallbackNote}</div>
+          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
+        </div>
+        <div class="wk-right">
+          <div class="wk-meta-row">
+            <div class="wk-tss">${rec.tss} TSS</div>
+            <div class="wk-dur">${rec.duration}min</div>
+          </div>
+          <div class="wk-btns">
+            <button class="wk-btn-zwo" onclick="downloadZWOTeste()">📥 .zwo</button>
+            <button class="wk-btn-detail" id="wk-detail-btn-teste-1" onclick="toggleWkDetailTeste()">▼ Detalhes</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:0 12px 8px 12px">${miniViz}</div>
+      ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo.</div>` : ''}
+      ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
+      ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
+      <div class="wk-detail" id="wk-detail-teste-1">
+        <div class="wk-struct">${rec.description}</div>
+        ${rec.explicacao_blocos ? `
+          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
+          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+function toggleWkDetailTeste() {
+  const detail = document.getElementById('wk-detail-teste-1');
+  const btn    = document.getElementById('wk-detail-btn-teste-1');
+  if (!detail || !btn) return;
+  const isOpen = detail.classList.contains('open');
+  detail.classList.toggle('open', !isOpen);
+  btn.classList.toggle('open', !isOpen);
+  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
+}
+
+function downloadZWOTeste() {
+  const workout = appState.recommendationTeste;
+  if (!workout || !workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera novamente.'); return; }
+  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `TESTE_${todayPrefix()}_${workout.title.replace(/\s+/g,'-')}-${workout.duration}min-${workout.power}W.zwo`;
+  document.body.appendChild(a);
+  a.click();
+  URL.revokeObjectURL(url);
+  a.remove();
+  showAlert('✅ Ficheiro .zwo (teste) descarregado!', 'success');
+}
+
+// Pré-preencher o campo de data de prova a partir do que ficou guardado
+document.addEventListener('DOMContentLoaded', () => {
+  const raceInput = document.getElementById('race-date-teste');
+  const saved = localStorage.getItem('teste_raceDate');
+  if (raceInput && saved) raceInput.value = saved;
+});

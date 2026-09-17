@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v135 - Dashboard Inteligente</title>
+<title>Treino App v136 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -896,7 +896,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v135</div>
+      <div class="header-title">TREINO <em>APP</em> v136</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -968,6 +968,7 @@ footer {
 <!-- TAB NAV -->
 <nav class="tab-nav">
   <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
+  <button class="tab-btn" onclick="switchTab('dashboard-teste')">🧪 Dashboard Teste</button>
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias / Prova</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
@@ -1205,6 +1206,36 @@ footer {
     </div> <!-- /dashboard-layout -->
 
   </div> <!-- /tab-dashboard -->
+
+  <!-- ══ TAB: DASHBOARD TESTE — 100% isolada, usa endpoint próprio ══ -->
+  <div id="tab-dashboard-teste" class="tab-panel">
+    <div style="max-width:680px">
+      <div style="font-size:13px;color:var(--muted);background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;margin-bottom:20px;line-height:1.6">
+        🧪 Ambiente de teste — usa o mesmo FTP/CTL/ATL/TSB e os mesmos treinos recentes da aba Dashboard, mas gera a recomendação através de um endpoint isolado (<code>generate-recommendations-v2-teste</code>) com prompt melhorado: ACWR e táper de prova. Não afecta a rotação de tipos nem os dados da aba principal.
+      </div>
+
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+        <select id="duration-select-teste" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
+          <option value="45">45 min</option>
+          <option value="60" selected>60 min</option>
+          <option value="75">75 min</option>
+          <option value="90">90 min</option>
+        </select>
+        <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
+          <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">🏁 Prova em</span>
+          <input type="date" id="race-date-teste" style="background:transparent;border:none;outline:none;font-size:13px;color:var(--ink);font-family:inherit">
+        </div>
+        <button id="btn-analyze-teste" class="btn-analyze" onclick="analyzeAndRecommendTeste()">🧪 Gerar recomendação (teste)</button>
+      </div>
+
+      <div id="teste-result-container">
+        <div class="empty-state">
+          <div class="empty-icon">🧪</div>
+          <p>Clica em "Gerar recomendação (teste)" para comparar com a aba principal</p>
+        </div>
+      </div>
+    </div>
+  </div> <!-- /tab-dashboard-teste -->
 
   <!-- ══ TAB: 7 DIAS ══ -->
   <div id="tab-plan7" class="tab-panel">
@@ -1824,12 +1855,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v135 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v136 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v135"></script>
+<script src="app.js?v136"></script>
 </body>
 </html>
