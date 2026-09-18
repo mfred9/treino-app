@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v136 - Dashboard Inteligente</title>
+<title>Treino App v138 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -444,6 +444,23 @@ tbody tr:hover td { background: var(--paper3); }
   text-transform: uppercase; letter-spacing: 0.5px;
   vertical-align: middle;
 }
+
+/* Dashboard Teste — linha própria para os badges (ACWR/Monotonia/TID/táper),
+   isolada da .wk-title de produção para não haver risco de os afectar. */
+.wk-teste-badges-row {
+  display: flex; flex-wrap: wrap;
+  gap: 5px; margin-top: 6px;
+}
+.wk-teste-badges-row .fallback-badge { margin-left: 0; }
+
+/* Badge eFTP inteligente — junto ao seletor de duração, nas duas dashboards. Só visual. */
+.eftp-badge {
+  font-size: 12px; font-weight: 600;
+  background: var(--paper2); border: 1px solid var(--border2);
+  border-radius: 8px; padding: 7px 12px;
+  white-space: nowrap;
+}
+
 
 /* MyWhoosh */
 .mywhoosh-section  { margin-top: 22px; }
@@ -896,7 +913,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v136</div>
+      <div class="header-title">TREINO <em>APP</em> v138</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1090,6 +1107,8 @@ footer {
             <option value="75">75 min</option>
             <option value="90">90 min</option>
           </select>
+          <span id="eftp-badge" class="eftp-badge" style="display:none"></span>
+          <span id="eftp-suggestion-badge" class="eftp-badge" style="display:none"></span>
           <select id="duration-select-v2" style="display:none"></select>
           <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none">
@@ -1221,6 +1240,8 @@ footer {
           <option value="75">75 min</option>
           <option value="90">90 min</option>
         </select>
+        <span id="eftp-badge-teste" class="eftp-badge" style="display:none"></span>
+        <span id="eftp-suggestion-badge-teste" class="eftp-badge" style="display:none"></span>
         <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
           <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">🏁 Prova em</span>
           <input type="date" id="race-date-teste" style="background:transparent;border:none;outline:none;font-size:13px;color:var(--ink);font-family:inherit">
@@ -1855,12 +1876,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v136 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v138 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v136"></script>
+<script src="app.js?v138"></script>
 </body>
 </html>

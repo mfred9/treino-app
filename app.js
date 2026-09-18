@@ -192,6 +192,54 @@ function getActiveFtp() {
   return appState.athleteData?.ftp || null;
 }
 
+// Badge "FTP inteligente" — só visual, não altera nada automaticamente.
+// Compara o eFTP já calculado pelo Intervals.icu (wellness) com o FTP activo.
+function renderEftpBadge() {
+  const a   = appState.athleteData;
+  const ftp = getActiveFtp();
+  ['eftp-badge', 'eftp-badge-teste'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!a || !a.eftp || !ftp) { el.style.display = 'none'; return; }
+
+    const diff = Math.round(((a.eftp - ftp) / ftp) * 100);
+    let cor, texto;
+    if (diff >= 5) {
+      cor   = '#f59e0b';
+      texto = `📈 eFTP ${a.eftp}W (+${diff}%) · considera subir`;
+    } else if (diff <= -5) {
+      cor   = 'var(--muted)';
+      texto = `eFTP ${a.eftp}W (${diff}%)`;
+    } else {
+      cor   = '#4ade80';
+      texto = `eFTP ${a.eftp}W (${diff >= 0 ? '+' : ''}${diff}%) · alinhado`;
+    }
+    el.style.display     = '';
+    el.style.color       = cor;
+    el.style.borderColor = cor;
+    el.textContent       = texto;
+  });
+
+  // Sugestão de acção — nunca sugere descer, só subir ou manter.
+  ['eftp-suggestion-badge', 'eftp-suggestion-badge-teste'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!a || !a.eftp || !ftp) { el.style.display = 'none'; return; }
+
+    const diff = Math.round(((a.eftp - ftp) / ftp) * 100);
+    el.style.display = '';
+    if (diff >= 5) {
+      el.style.color       = '#f59e0b';
+      el.style.borderColor = '#f59e0b';
+      el.textContent       = `💡 Sugestão: sobe para ${Math.round(a.eftp)}W`;
+    } else {
+      el.style.color       = '#4ade80';
+      el.style.borderColor = '#4ade80';
+      el.textContent       = `✅ Sugestão: mantém ${ftp}W`;
+    }
+  });
+}
+
 function syncFtpToInput() {
   const input  = document.getElementById('ftp-input');
   const status = document.getElementById('ftp-status');
@@ -297,6 +345,8 @@ function updateStatsUI() {
   document.getElementById('stat-workouts-sub').textContent = ww.length + ' treinos';
   const statTssVal = document.getElementById('stat-tss-val');
   if (statTssVal) statTssVal.textContent = Math.round(wTSS);
+
+  renderEftpBadge();
 
   // RPE médio
   const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
@@ -712,6 +762,7 @@ function onCadenciaCheckboxChange(qual) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   loadState();
+  renderEftpBadge();
 
   if (appState.selectedDuration)
     document.getElementById('duration-select').value = appState.selectedDuration;
@@ -756,10 +807,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('ftp-status').className   = 'ftp-status manual';
       document.getElementById('stat-ftp').textContent     = `${v}<span style="font-size:13px;color:var(--text-4)">W</span>`;
       saveState();
+      renderEftpBadge();
     } else if (!e.target.value) {
       appState.manualFtp = null;
       syncFtpToInput();
       saveState();
+      renderEftpBadge();
     }
   });
 
@@ -4723,12 +4776,13 @@ function updateTesteUI(rec, acwr, taper, monotony, tid) {
 
   const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
   const miniViz = buildIntervalBars(rec, 26);
+  const badgesRow = [acwrBadge, taperBadge, monotonyBadge, tidBadge, fallbackNote].filter(Boolean).join('');
 
   container.innerHTML = `
     <div class="wk-card" id="wk-card-teste-1" style="max-width:520px">
       <div class="wk-main">
         <div>
-          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title} ${acwrBadge}${taperBadge}${monotonyBadge}${tidBadge}${fallbackNote}</div>
+          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title}</div>
           <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
         </div>
         <div class="wk-right">
@@ -4743,6 +4797,7 @@ function updateTesteUI(rec, acwr, taper, monotony, tid) {
           </div>
         </div>
       </div>
+      ${badgesRow ? `<div class="wk-teste-badges-row" style="padding:0 12px">${badgesRow}</div>` : ''}
       <div style="padding:0 12px 8px 12px">${miniViz}</div>
       ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo.</div>` : ''}
       ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
