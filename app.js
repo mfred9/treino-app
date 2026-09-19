@@ -4761,16 +4761,17 @@ function updateTesteUI(rec, acwr, taper, monotony, tid) {
 
   const corBanda = b => b === 'RISCO ELEVADO' ? '#ef4444' : (b === 'atenção' || b === 'destreino') ? '#f59e0b' : '#4ade80';
 
-  const acwrBadge = acwr
+  const acwrBadge = (acwr && Number.isFinite(acwr.valor) && acwr.banda)
     ? `<span class="fallback-badge" style="background:${corBanda(acwr.banda)}26;color:${corBanda(acwr.banda)};border-color:currentColor" title="Método: ${acwr.metodo}">ACWR ${acwr.valor} · ${acwr.banda}</span>`
     : '';
-  const taperBadge = taper
+  const taperBadge = (taper && taper.fase)
     ? `<span class="fallback-badge" style="background:rgba(59,130,246,0.15);color:#3b82f6;border-color:rgba(59,130,246,0.4)">🏁 ${taper.fase}</span>`
     : '';
-  const monotonyBadge = monotony
+  const monotonyBadge = (monotony && Number.isFinite(monotony.monotonia) && monotony.banda)
     ? `<span class="fallback-badge" style="background:${corBanda(monotony.banda)}26;color:${corBanda(monotony.banda)};border-color:currentColor">Monotonia ${monotony.monotonia} · ${monotony.banda}</span>`
     : '';
-  const tidBadge = tid
+  const tidValido = tid && Number.isFinite(tid.pctBaixa) && Number.isFinite(tid.pctMod) && Number.isFinite(tid.pctAlta);
+  const tidBadge = tidValido
     ? `<span class="fallback-badge" style="background:${tid.pctMod > 25 ? 'rgba(245,158,11,0.15)' : 'rgba(148,163,184,0.15)'};color:${tid.pctMod > 25 ? '#f59e0b' : 'var(--muted)'};border-color:currentColor" title="Últimos ${tid.janelaDias}d">TID ${tid.pctBaixa}/${tid.pctMod}/${tid.pctAlta}%</span>`
     : '';
 
