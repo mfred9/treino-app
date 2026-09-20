@@ -265,7 +265,7 @@ async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
     const alvo = await alvoRes.json();
 
     const tipo = (alvo.type || '').toLowerCase();
-    if (tipo.includes('virtual') || (tipo !== 'ride' && tipo !== 'run')) {
+    if (tipo.includes('virtual') || !(tipo.includes('ride') || tipo.includes('run'))) {
       return res.status(400).json({ error: 'Só é possível comparar saídas outdoor de bicicleta ou corrida' });
     }
 

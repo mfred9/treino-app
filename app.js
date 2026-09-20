@@ -348,7 +348,7 @@ function updateStatsUI() {
   if (statTssVal) statTssVal.textContent = Math.round(wTSS);
 
   renderEftpBadge();
-  popularSeletorRotas();
+  updateHistoryUITeste();
 
   // RPE médio
   const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
@@ -4875,40 +4875,51 @@ document.addEventListener('DOMContentLoaded', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // "PERCURSOS IGUAIS" — bloco aditivo na Dashboard Teste. Usa o modo
 // 'find-similar-routes' de /api/intervals-data (sem consumir função nova).
+// Recria a tabela "Últimos Treinos" com uma coluna extra (🔁) por linha.
 // ═══════════════════════════════════════════════════════════════════════════
 
-function popularSeletorRotas() {
-  const sel = document.getElementById('rota-select-teste');
-  if (!sel) return;
-  const outdoor = (appState.workouts || [])
-    .filter(w => {
-      const t = (w.type || '').toLowerCase();
-      return (t === 'ride' || t === 'run');
-    })
-    .sort((a, b) => new Date(b.start_date_local) - new Date(a.start_date_local))
-    .slice(0, 60);
+function isOutdoorRideOuRun(w) {
+  const t = (w.type || '').toLowerCase();
+  return (t.includes('ride') || t.includes('run')) && !t.includes('virtual');
+}
 
-  if (!outdoor.length) {
-    sel.innerHTML = '<option value="">Sem saídas outdoor recentes</option>';
+function updateHistoryUITeste() {
+  const tbody = document.getElementById('history-tbody-teste');
+  if (!tbody) return;
+  const list = appState.workouts || [];
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
     return;
   }
-  sel.innerHTML = outdoor.map(w => {
-    const data = new Date(w.start_date_local).toLocaleDateString('pt-PT');
-    const km   = w.distance ? (w.distance / 1000).toFixed(1) + 'km' : '';
-    const icon = (w.type || '').toLowerCase() === 'run' ? '🏃' : '🚴';
-    return `<option value="${w.id}">${icon} ${data} — ${w.name || w.type} (${km})</option>`;
+  const corrections = appState.hrCorrections || {};
+  tbody.innerHTML = list.slice(0, 10).map(w => {
+    const corr    = corrections[w.id] || {};
+    const avgHr   = corr.avgHr ?? w.average_heartrate;
+    const maxHr   = corr.maxHr ?? w.max_heartrate;
+    const hasCorr = !!(corr.avgHr || corr.maxHr);
+    const rowBg   = hasCorr ? 'background:rgba(245,158,11,0.06);' : '';
+    const icone   = isOutdoorRideOuRun(w)
+      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verificarPercursoIgualLinha('${w.id}', this)" title="Verificar percursos iguais">🔁</button>`
+      : `<span style="color:var(--text-3)">—</span>`;
+    return `<tr id="rota-row-${w.id}" style="${rowBg}">
+      <td>${formatDate(w.start_date_local)}</td>
+      <td>${w.name || 'Treino'}</td>
+      <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
+      <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
+      <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
+      <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
+      <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
+      <td>${hrEditCell(w.id, 'maxHr', maxHr, !!corr.maxHr)}</td>
+      <td style="text-align:center">${icone}</td>
+    </tr>`;
   }).join('');
 }
 
-async function verificarPercursoIgual() {
-  const sel = document.getElementById('rota-select-teste');
-  const activityId = sel?.value;
-  if (!activityId) { showAlert('Escolhe uma saída primeiro.'); return; }
-
-  const btn = document.getElementById('btn-rota-teste');
+async function verificarPercursoIgualLinha(activityId, btn) {
   const container = document.getElementById('rota-result-container');
+  const originalTxt = btn.textContent;
   btn.disabled = true;
-  btn.textContent = '⏳ A comparar...';
+  btn.textContent = '⏳';
   container.innerHTML = `<div class="empty-state"><div class="empty-icon">🔁</div><p>A comparar com o histórico do último ano...</p></div>`;
 
   try {
@@ -4937,10 +4948,12 @@ async function verificarPercursoIgual() {
           `).join('')}
         </div>`;
     }
+    container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
     container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '🔁 Verificar';
+    btn.textContent = originalTxt;
   }
 }
+
