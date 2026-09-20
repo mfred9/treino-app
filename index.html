@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v139 - Dashboard Inteligente</title>
+<title>Treino App v144 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -461,6 +461,25 @@ tbody tr:hover td { background: var(--paper3); }
   white-space: nowrap;
 }
 
+/* Mini-tabela das 3 fontes de eFTP (mmp-model / actividade / estimativa local) */
+.eftp-table {
+  border-collapse: collapse;
+  background: var(--paper2); border: 1px solid var(--border2);
+  border-radius: 8px; overflow: hidden;
+  font-size: 11px;
+}
+.eftp-table th, .eftp-table td {
+  padding: 3px 10px; text-align: center;
+}
+.eftp-table th {
+  color: var(--muted); font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.4px;
+  border-bottom: 1px solid var(--border2);
+}
+.eftp-table td {
+  font-family: 'JetBrains Mono', monospace; font-weight: 700;
+}
+
 
 /* MyWhoosh */
 .mywhoosh-section  { margin-top: 22px; }
@@ -913,7 +932,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v139</div>
+      <div class="header-title">TREINO <em>APP</em> v144</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1107,7 +1126,10 @@ footer {
             <option value="75">75 min</option>
             <option value="90">90 min</option>
           </select>
-          <span id="eftp-badge" class="eftp-badge" style="display:none"></span>
+          <table id="eftp-table" class="eftp-table" style="display:none"><tbody>
+            <tr><th>MMP</th><th>Ativ.</th><th>Local</th></tr>
+            <tr><td id="eftp-cell-mmp">N/A</td><td id="eftp-cell-activity">N/A</td><td id="eftp-cell-local">N/A</td></tr>
+          </tbody></table>
           <span id="eftp-suggestion-badge" class="eftp-badge" style="display:none"></span>
           <select id="duration-select-v2" style="display:none"></select>
           <button id="btn-analyze" class="btn-analyze" onclick="analyzeAndRecommendV2()">🧠 Treinos</button>
@@ -1240,7 +1262,10 @@ footer {
           <option value="75">75 min</option>
           <option value="90">90 min</option>
         </select>
-        <span id="eftp-badge-teste" class="eftp-badge" style="display:none"></span>
+        <table id="eftp-table-teste" class="eftp-table" style="display:none"><tbody>
+          <tr><th>MMP</th><th>Ativ.</th><th>Local</th></tr>
+          <tr><td id="eftp-cell-mmp-teste">N/A</td><td id="eftp-cell-activity-teste">N/A</td><td id="eftp-cell-local-teste">N/A</td></tr>
+        </tbody></table>
         <span id="eftp-suggestion-badge-teste" class="eftp-badge" style="display:none"></span>
         <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
           <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">🏁 Prova em</span>
@@ -1255,6 +1280,20 @@ footer {
           <p>Clica em "Gerar recomendação (teste)" para comparar com a aba principal</p>
         </div>
       </div>
+
+      <hr style="border:none;border-top:1px solid var(--border2);margin:28px 0">
+
+      <div style="font-size:16px;font-weight:600;margin-bottom:10px">🔁 Percursos iguais</div>
+      <div style="font-size:13px;color:var(--muted);margin-bottom:14px;line-height:1.6">
+        Compara o GPS de uma saída outdoor (bike ou corrida) com o histórico do último ano e mostra quando já fizeste o mesmo percurso.
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <select id="rota-select-teste" style="flex:1;min-width:220px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
+          <option value="">A carregar saídas outdoor…</option>
+        </select>
+        <button id="btn-rota-teste" class="btn-analyze" onclick="verificarPercursoIgual()">🔁 Verificar</button>
+      </div>
+      <div id="rota-result-container"></div>
     </div>
   </div> <!-- /tab-dashboard-teste -->
 
@@ -1876,12 +1915,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v139 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v144 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v139"></script>
+<script src="app.js?v144"></script>
 </body>
 </html>

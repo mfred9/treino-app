@@ -195,43 +195,44 @@ function getActiveFtp() {
 // Badge "FTP inteligente" — só visual, não altera nada automaticamente.
 // Compara o eFTP já calculado pelo Intervals.icu (wellness) com o FTP activo.
 function renderEftpBadge() {
-  const a   = appState.athleteData;
-  const ftp = getActiveFtp();
-  ['eftp-badge', 'eftp-badge-teste'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (!a || !a.eftp || !ftp) { el.style.display = 'none'; return; }
+  const a       = appState.athleteData;
+  const ftp     = getActiveFtp();
+  const temEftp = a && Number.isFinite(a.eftp);
 
-    const diff = Math.round(((a.eftp - ftp) / ftp) * 100);
-    let cor, texto;
-    if (diff >= 5) {
-      cor   = '#f59e0b';
-      texto = `📈 eFTP ${a.eftp}W (+${diff}%) · considera subir`;
-    } else if (diff <= -5) {
-      cor   = 'var(--muted)';
-      texto = `eFTP ${a.eftp}W (${diff}%)`;
-    } else {
-      cor   = '#4ade80';
-      texto = `eFTP ${a.eftp}W (${diff >= 0 ? '+' : ''}${diff}%) · alinhado`;
-    }
-    el.style.display     = '';
-    el.style.color       = cor;
-    el.style.borderColor = cor;
-    el.textContent       = texto;
+  // Tabela informativa — mostra as 3 fontes em separado, "N/A" quando não existir.
+  [
+    { table: 'eftp-table',       mmp: 'eftp-cell-mmp',       ativ: 'eftp-cell-activity',       local: 'eftp-cell-local' },
+    { table: 'eftp-table-teste', mmp: 'eftp-cell-mmp-teste', ativ: 'eftp-cell-activity-teste', local: 'eftp-cell-local-teste' }
+  ].forEach(ids => {
+    const tabela = document.getElementById(ids.table);
+    if (!tabela) return;
+    if (!ftp) { tabela.style.display = 'none'; return; }
+    tabela.style.display = '';
+
+    const setCell = (id, val) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = Number.isFinite(val) ? `${val}W` : 'N/A';
+      el.style.color = Number.isFinite(val) ? 'var(--ink)' : 'var(--muted)';
+    };
+    setCell(ids.mmp,   a?.eftpMmp);
+    setCell(ids.ativ,  a?.eftpActivityVal);
+    setCell(ids.local, a?.eftpEstimadoVal);
   });
 
-  // Sugestão de acção — nunca sugere descer, só subir ou manter.
+  // Sugestão de acção — SEMPRE aparece (nunca esconde). Por defeito "mantém";
+  // só sugere subir quando há eFTP real e está ≥5% acima. Nunca sugere descer.
   ['eftp-suggestion-badge', 'eftp-suggestion-badge-teste'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (!a || !a.eftp || !ftp) { el.style.display = 'none'; return; }
-
-    const diff = Math.round(((a.eftp - ftp) / ftp) * 100);
+    if (!ftp) { el.style.display = 'none'; return; }
     el.style.display = '';
+
+    const diff = temEftp ? Math.round(((a.eftp - ftp) / ftp) * 100) : 0;
     if (diff >= 5) {
       el.style.color       = '#f59e0b';
       el.style.borderColor = '#f59e0b';
-      el.textContent       = `💡 Sugestão: sobe para ${Math.round(a.eftp)}W`;
+      el.textContent       = `💡 Sugestão: sobe para ${temEftp && a.eftpEstimadoLocal ? '~' : ''}${Math.round(a.eftp)}W`;
     } else {
       el.style.color       = '#4ade80';
       el.style.borderColor = '#4ade80';
@@ -347,6 +348,7 @@ function updateStatsUI() {
   if (statTssVal) statTssVal.textContent = Math.round(wTSS);
 
   renderEftpBadge();
+  popularSeletorRotas();
 
   // RPE médio
   const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
@@ -4869,3 +4871,76 @@ document.addEventListener('DOMContentLoaded', () => {
   const saved = localStorage.getItem('teste_raceDate');
   if (raceInput && saved) raceInput.value = saved;
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// "PERCURSOS IGUAIS" — bloco aditivo na Dashboard Teste. Usa o modo
+// 'find-similar-routes' de /api/intervals-data (sem consumir função nova).
+// ═══════════════════════════════════════════════════════════════════════════
+
+function popularSeletorRotas() {
+  const sel = document.getElementById('rota-select-teste');
+  if (!sel) return;
+  const outdoor = (appState.workouts || [])
+    .filter(w => {
+      const t = (w.type || '').toLowerCase();
+      return (t === 'ride' || t === 'run');
+    })
+    .sort((a, b) => new Date(b.start_date_local) - new Date(a.start_date_local))
+    .slice(0, 60);
+
+  if (!outdoor.length) {
+    sel.innerHTML = '<option value="">Sem saídas outdoor recentes</option>';
+    return;
+  }
+  sel.innerHTML = outdoor.map(w => {
+    const data = new Date(w.start_date_local).toLocaleDateString('pt-PT');
+    const km   = w.distance ? (w.distance / 1000).toFixed(1) + 'km' : '';
+    const icon = (w.type || '').toLowerCase() === 'run' ? '🏃' : '🚴';
+    return `<option value="${w.id}">${icon} ${data} — ${w.name || w.type} (${km})</option>`;
+  }).join('');
+}
+
+async function verificarPercursoIgual() {
+  const sel = document.getElementById('rota-select-teste');
+  const activityId = sel?.value;
+  if (!activityId) { showAlert('Escolhe uma saída primeiro.'); return; }
+
+  const btn = document.getElementById('btn-rota-teste');
+  const container = document.getElementById('rota-result-container');
+  btn.disabled = true;
+  btn.textContent = '⏳ A comparar...';
+  container.innerHTML = `<div class="empty-state"><div class="empty-icon">🔁</div><p>A comparar com o histórico do último ano...</p></div>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/intervals-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ athleteId: CONFIG.athleteId, action: 'find-similar-routes', activityId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao verificar percurso');
+
+    if (!data.encontrados.length) {
+      container.innerHTML = `<div class="empty-state"><div class="empty-icon">🔁</div><p>Não encontrei este percurso repetido no último ano (${data.candidatosAnalisados} saídas parecidas em distância/desnível foram comparadas por GPS).</p></div>`;
+    } else {
+      container.innerHTML = `
+        <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Encontrado ${data.encontrados.length}x (de ${data.candidatosAnalisados} candidatas comparadas por GPS):</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${data.encontrados.map(e => `
+            <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center">
+              <div>
+                <div style="font-weight:600;font-size:13px">${new Date(e.data).toLocaleDateString('pt-PT')} — ${e.nome || ''}</div>
+                <div style="font-size:12px;color:var(--muted)">${(e.distancia/1000).toFixed(1)}km · ${Math.round(e.duracao/60)}min · ${Math.round(e.desnivel)}m D+</div>
+              </div>
+              <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">±${e.distanciaMediaM}m</div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔁 Verificar';
+  }
+}

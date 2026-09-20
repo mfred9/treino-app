@@ -10,12 +10,18 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   try {
-    const { athleteId } = req.body;
+    const { athleteId, action } = req.body;
     const apiKey = process.env.INTERVALS_API_KEY;
 
     if (!apiKey) throw new Error('API Key do Intervals.icu não configurada');
 
     const authHeader = `Basic ${Buffer.from(`API_KEY:${apiKey}`).toString('base64')}`;
+
+    // ── Acção isolada: "percursos iguais" (Dashboard Teste) ──────────────────
+    // Não interfere em nada do fluxo de sincronização normal abaixo.
+    if (action === 'find-similar-routes') {
+      return await handleFindSimilarRoutes(req, res, athleteId, authHeader);
+    }
 
     // 1. Dados do atleta
     const athleteRes = await fetch(
@@ -71,7 +77,7 @@ export default async function handler(req, res) {
 
     // 3. Actividades
     const workoutsRes = await fetch(
-      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${activitiesOldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,average_heartrate,max_heartrate,perceived_exertion`,
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${activitiesOldest}&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_weighted_avg_watts,icu_training_load,icu_intensity,icu_hrss,total_elevation_gain,icu_zone_times,icu_eftp,average_heartrate,max_heartrate,perceived_exertion`,
       { headers: { 'Authorization': authHeader } }
     );
     if (!workoutsRes.ok) throw new Error(`Erro ao buscar treinos: ${workoutsRes.status}`);
@@ -95,6 +101,52 @@ export default async function handler(req, res) {
       const maxNP = Math.max(...cyclingWorkouts.map(w => w.icu_weighted_avg_watts || 0));
       if (maxNP > 0) ftp = Math.round(maxNP * 0.95);
     }
+
+    // eFTP — calculamos as 3 fontes de forma independente, para mostrar as três
+    // na app (transparência) em vez de esconder qual "venceu".
+    let eftpMmp = null, eftpActivityVal = null, eftpEstimadoVal = null;
+
+    // 1) /mmp-model — o mesmo modelo que alimenta o valor das definições do
+    // Intervals.icu. Parsing defensivo porque a forma exacta da resposta não
+    // está 100% documentada publicamente.
+    try {
+      const mmpRes = await fetch(
+        `https://intervals.icu/api/v1/athlete/${athleteId}/mmp-model?type=Ride`,
+        { headers: { 'Authorization': authHeader } }
+      );
+      if (mmpRes.ok) {
+        const mmp = await mmpRes.json();
+        console.log('[eftp] mmp-model response (debug):', JSON.stringify(mmp).slice(0, 600));
+        const candidato =
+          mmp.eftp ?? mmp.icu_eftp ?? mmp.ftp ??
+          (Array.isArray(mmp) ? (mmp.find(m => /eftp/i.test(m.type || m.name || ''))?.ftp) : null) ??
+          (Array.isArray(mmp?.models) ? (mmp.models.find(m => /eftp/i.test(m.type || m.name || ''))?.ftp) : null);
+        if (candidato && Number.isFinite(Number(candidato))) eftpMmp = Math.round(Number(candidato));
+      } else {
+        console.warn('[eftp] mmp-model devolveu status', mmpRes.status);
+      }
+    } catch (e) {
+      console.warn('[eftp] falha ao chamar mmp-model:', e.message);
+    }
+
+    // 2) icu_eftp da actividade de ciclismo mais recente que o tenha
+    const eftpActivity = [...cyclingWorkouts]
+      .filter(w => w.icu_eftp && (w.type || '').toLowerCase() !== 'run')
+      .sort((a, b) => new Date(b.start_date_local) - new Date(a.start_date_local))[0];
+    if (eftpActivity) eftpActivityVal = eftpActivity.icu_eftp;
+
+    // 3) Estimativa local (95% da melhor NP recente), igual ao método já usado
+    // para estimar o FTP — calculada sempre que houver dados, mesmo que as
+    // outras duas fontes já existam (para se poder comparar na tabela).
+    if (cyclingWorkouts.length > 0) {
+      const maxNP2 = Math.max(...cyclingWorkouts.map(w => w.icu_weighted_avg_watts || 0));
+      if (maxNP2 > 0) eftpEstimadoVal = Math.round(maxNP2 * 0.95);
+    }
+
+    // Melhor valor disponível, por ordem de confiança — usado pela caixa de
+    // sugestão (sobe/mantém).
+    eftp = eftpMmp ?? eftpActivityVal ?? eftpEstimadoVal ?? null;
+    const eftpEstimadoLocal = !eftpMmp && !eftpActivityVal && !!eftpEstimadoVal;
 
 
     // 4. Buscar wellness dos últimos 2 dias (sono, HRV, energia)
@@ -148,7 +200,7 @@ export default async function handler(req, res) {
     }
 
     return res.status(200).json({
-      athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight, rampRate, eftp },
+      athlete: { name: athlete.name, ftp, ctl, atl, weight: athlete.weight, rampRate, eftp, eftpEstimadoLocal, eftpMmp, eftpActivityVal, eftpEstimadoVal },
       workouts: cyclingWorkouts,
       wellnessData:  wellnessData,
       weightHistory: weightHistory
@@ -156,6 +208,131 @@ export default async function handler(req, res) {
 
   } catch (err) {
     console.error('intervals-data:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// "PERCURSOS IGUAIS" — feature isolada, só usada pela Dashboard Teste.
+// Filtro em 2 fases: (1) distância/desnível/duração — barato, sem pedidos
+// extra; (2) forma real do GPS (latlng) — só para quem sobrevive à fase 1.
+// Não interfere em nada do fluxo de sincronização principal deste ficheiro.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function haversineMetros(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// Amostra N pontos igualmente espaçados ao longo do traçado [[lat,lng], ...]
+function amostrarPercurso(latlng, n = 20) {
+  if (!Array.isArray(latlng) || latlng.length < 2) return null;
+  const amostra = [];
+  for (let i = 0; i < n; i++) {
+    const idx = Math.round((i / (n - 1)) * (latlng.length - 1));
+    amostra.push(latlng[idx]);
+  }
+  return amostra;
+}
+
+// Distância média (m) entre pontos correspondentes de 2 percursos já amostrados
+// (mesmo sentido, como combinado — sem testar a versão invertida)
+function distanciaMediaEntrePercursos(amostraA, amostraB) {
+  let soma = 0;
+  for (let i = 0; i < amostraA.length; i++) {
+    const [latA, lonA] = amostraA[i];
+    const [latB, lonB] = amostraB[i];
+    soma += haversineMetros(latA, lonA, latB, lonB);
+  }
+  return soma / amostraA.length;
+}
+
+const LIMIAR_PERCURSO_IGUAL_M = 150; // distância média abaixo da qual consideramos "mesmo percurso"
+const MAX_CANDIDATOS_GPS      = 15;  // tecto de pedidos de streams por verificação, para não estourar o rate limit
+
+async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
+  try {
+    const { activityId } = req.body;
+    if (!activityId) return res.status(400).json({ error: 'activityId obrigatório' });
+
+    // Actividade alvo (metadados)
+    const alvoRes = await fetch(`https://intervals.icu/api/v1/activity/${activityId}`, { headers: { 'Authorization': authHeader } });
+    if (!alvoRes.ok) return res.status(404).json({ error: 'Actividade alvo não encontrada' });
+    const alvo = await alvoRes.json();
+
+    const tipo = (alvo.type || '').toLowerCase();
+    if (tipo.includes('virtual') || (tipo !== 'ride' && tipo !== 'run')) {
+      return res.status(400).json({ error: 'Só é possível comparar saídas outdoor de bicicleta ou corrida' });
+    }
+
+    // Traçado GPS da actividade alvo
+    const alvoStreamsRes = await fetch(`https://intervals.icu/api/v1/activity/${activityId}/streams?types=latlng`, { headers: { 'Authorization': authHeader } });
+    if (!alvoStreamsRes.ok) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS' });
+    const alvoStreams  = await alvoStreamsRes.json();
+    const alvoLatlng   = alvoStreams.find(s => s.type === 'latlng')?.data;
+    const alvoAmostra  = amostrarPercurso(alvoLatlng);
+    if (!alvoAmostra) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS suficientes' });
+
+    // Histórico do mesmo tipo (~13 meses, já alinhado com o resto da app)
+    const currentYear = new Date().getFullYear();
+    const oldest = `${currentYear - 1}-01-01`;
+    const listaRes = await fetch(
+      `https://intervals.icu/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&fields=id,name,type,start_date_local,moving_time,distance,total_elevation_gain`,
+      { headers: { 'Authorization': authHeader } }
+    );
+    if (!listaRes.ok) throw new Error('Erro ao buscar histórico de actividades');
+    const todas = await listaRes.json();
+
+    // Fase 1 — filtro barato (margens largas, o GPS é que decide de facto)
+    const dentroMargem = (a, b, margem) => b > 0 && Math.abs(a - b) / b <= margem;
+    const candidatos = todas.filter(w =>
+      w.id !== alvo.id &&
+      (w.type || '').toLowerCase() === tipo &&
+      dentroMargem(w.distance || 0, alvo.distance || 0, 0.20) &&
+      dentroMargem(w.total_elevation_gain || 0, alvo.total_elevation_gain || 0, 0.20) &&
+      dentroMargem(w.moving_time || 0, alvo.moving_time || 0, 0.25)
+    ).slice(0, MAX_CANDIDATOS_GPS);
+
+    // Fase 2 — comparação de forma real (só para os candidatos da fase 1)
+    const encontrados = [];
+    for (const c of candidatos) {
+      try {
+        const sRes = await fetch(`https://intervals.icu/api/v1/activity/${c.id}/streams?types=latlng`, { headers: { 'Authorization': authHeader } });
+        if (!sRes.ok) continue;
+        const streams = await sRes.json();
+        const latlng  = streams.find(s => s.type === 'latlng')?.data;
+        const amostra = amostrarPercurso(latlng);
+        if (!amostra) continue;
+
+        const distMedia = distanciaMediaEntrePercursos(alvoAmostra, amostra);
+        if (distMedia <= LIMIAR_PERCURSO_IGUAL_M) {
+          encontrados.push({
+            id: c.id,
+            nome: c.name,
+            data: c.start_date_local,
+            distancia: c.distance,
+            duracao: c.moving_time,
+            desnivel: c.total_elevation_gain,
+            distanciaMediaM: Math.round(distMedia)
+          });
+        }
+      } catch (e) {
+        console.warn('[percursos-iguais] falha a comparar', c.id, e.message);
+      }
+    }
+
+    encontrados.sort((a, b) => new Date(b.data) - new Date(a.data));
+    return res.status(200).json({
+      alvo: { id: alvo.id, nome: alvo.name, data: alvo.start_date_local },
+      candidatosAnalisados: candidatos.length,
+      encontrados
+    });
+  } catch (err) {
+    console.error('find-similar-routes:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }
