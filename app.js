@@ -4888,7 +4888,7 @@ function updateHistoryUITeste() {
   if (!tbody) return;
   const list = appState.workouts || [];
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
     return;
   }
   const corrections = appState.hrCorrections || {};
@@ -4898,8 +4898,12 @@ function updateHistoryUITeste() {
     const maxHr   = corr.maxHr ?? w.max_heartrate;
     const hasCorr = !!(corr.avgHr || corr.maxHr);
     const rowBg   = hasCorr ? 'background:rgba(245,158,11,0.06);' : '';
-    const icone   = isOutdoorRideOuRun(w)
+    const outdoor = isOutdoorRideOuRun(w);
+    const icone   = outdoor
       ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verificarPercursoIgualLinha('${w.id}', this)" title="Verificar percursos iguais">🔁</button>`
+      : `<span style="color:var(--text-3)">—</span>`;
+    const iconeVoltas = outdoor
+      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verVoltasLinha('${w.id}', this)" title="Ver voltas desta saída">🏁</button>`
       : `<span style="color:var(--text-3)">—</span>`;
     return `<tr id="rota-row-${w.id}" style="${rowBg}">
       <td>${formatDate(w.start_date_local)}</td>
@@ -4911,8 +4915,55 @@ function updateHistoryUITeste() {
       <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
       <td>${hrEditCell(w.id, 'maxHr', maxHr, !!corr.maxHr)}</td>
       <td style="text-align:center">${icone}</td>
+      <td style="text-align:center">${iconeVoltas}</td>
     </tr>`;
   }).join('');
+}
+
+async function verVoltasLinha(activityId, btn) {
+  const container = document.getElementById('rota-result-container');
+  const originalTxt = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳';
+  container.innerHTML = `<div class="empty-state"><div class="empty-icon">🏁</div><p>A detectar voltas...</p></div>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/intervals-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ athleteId: CONFIG.athleteId, action: 'detect-laps', activityId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao detectar voltas');
+
+    if (data.totalVoltas <= 1) {
+      container.innerHTML = `<div class="empty-state"><div class="empty-icon">🏁</div><p>Não detectei voltas repetidas nesta saída (parece ser 1 percurso único, sem regressar ao ponto de partida a meio).</p></div>`;
+    } else {
+      const velocidades = data.voltas.map(v => v.velocidadeKmh).filter(Number.isFinite);
+      const maxVel = Math.max(...velocidades, 0.01);
+      container.innerHTML = `
+        <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${data.totalVoltas} voltas detectadas:</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${data.voltas.map(v => `
+            <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:10px;padding:8px 14px;display:flex;align-items:center;gap:12px">
+              <div style="font-weight:700;font-size:13px;min-width:28px">#${v.numero}</div>
+              <div style="flex:1;font-size:12px;color:var(--muted)">
+                ${v.distanciaM ? (v.distanciaM/1000).toFixed(1) + 'km' : '—'} ·
+                ${v.duracaoS ? Math.round(v.duracaoS/60) + 'min' : '—'} ·
+                ${Number.isFinite(v.velocidadeKmh) ? v.velocidadeKmh + 'km/h' : '—'}
+              </div>
+              ${Number.isFinite(v.velocidadeKmh) ? `<div style="width:80px;height:6px;background:var(--border2);border-radius:3px;overflow:hidden"><div style="width:${Math.round(v.velocidadeKmh/maxVel*100)}%;height:100%;background:var(--orange)"></div></div>` : ''}
+            </div>
+          `).join('')}
+        </div>`;
+    }
+    container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalTxt;
+  }
 }
 
 async function verificarPercursoIgualLinha(activityId, btn) {

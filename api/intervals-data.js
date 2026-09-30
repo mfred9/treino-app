@@ -22,6 +22,9 @@ export default async function handler(req, res) {
     if (action === 'find-similar-routes') {
       return await handleFindSimilarRoutes(req, res, athleteId, authHeader);
     }
+    if (action === 'detect-laps') {
+      return await handleDetectLaps(req, res, authHeader);
+    }
 
     // 1. Dados do atleta
     const athleteRes = await fetch(
@@ -251,8 +254,66 @@ function distanciaMediaEntrePercursos(amostraA, amostraB) {
   return soma / amostraA.length;
 }
 
-const LIMIAR_PERCURSO_IGUAL_M = 150; // distância média abaixo da qual consideramos "mesmo percurso"
+const LIMIAR_PERCURSO_IGUAL_M = 150; // distância média abaixo da qual consideramos "mesmo percurso" (ou volta)
 const MAX_CANDIDATOS_GPS      = 15;  // tecto de pedidos de streams por verificação, para não estourar o rate limit
+const LIMIAR_VOLTA_M          = 40;   // distância ao ponto de partida abaixo da qual consideramos "passou no início"
+const VOLTA_DIST_MIN_M        = 1000; // distância mínima percorrida antes de poder fechar uma volta (evita falsos positivos)
+
+async function buscarStreamsCompletos(activityId, authHeader) {
+  const sRes = await fetch(`https://intervals.icu/api/v1/activity/${activityId}/streams?types=latlng,distance,time`, { headers: { 'Authorization': authHeader } });
+  if (!sRes.ok) return null;
+  const streams  = await sRes.json();
+  const latlng   = streams.find(s => s.type === 'latlng')?.data;
+  const distance = streams.find(s => s.type === 'distance')?.data;
+  const time     = streams.find(s => s.type === 'time')?.data;
+  if (!Array.isArray(latlng) || latlng.length < 2) return null;
+  return { latlng, distance, time };
+}
+
+// Divide um traçado em "voltas" — troços onde o percurso volta a passar perto
+// do ponto de partida. Se não detectar nenhuma repetição, devolve 1 volta só
+// (a saída inteira), por isso serve tanto para saídas simples como circuitos.
+function detectarVoltas({ latlng, distance, time }) {
+  const startPoint = latlng[0];
+  const boundaries = [0];
+  let afastouDoInicio = false;
+
+  for (let i = 1; i < latlng.length; i++) {
+    const d = haversineMetros(latlng[i][0], latlng[i][1], startPoint[0], startPoint[1]);
+    if (!afastouDoInicio) {
+      if (d > LIMIAR_VOLTA_M * 2) afastouDoInicio = true;
+      continue;
+    }
+    const distUltimaFronteira = distance ? (distance[i] - distance[boundaries[boundaries.length - 1]]) : Infinity;
+    if (d <= LIMIAR_VOLTA_M && distUltimaFronteira >= VOLTA_DIST_MIN_M) {
+      boundaries.push(i);
+      afastouDoInicio = false;
+    }
+  }
+  if (boundaries[boundaries.length - 1] !== latlng.length - 1) boundaries.push(latlng.length - 1);
+
+  const voltas = [];
+  for (let i = 0; i < boundaries.length - 1; i++) {
+    const s = boundaries[i], e = boundaries[i + 1];
+    if (e - s < 5) continue; // troço demasiado curto para ter significado
+    const distM  = distance ? (distance[e] - distance[s]) : null;
+    const durS   = time ? (time[e] - time[s]) : null;
+    voltas.push({
+      numero: voltas.length + 1,
+      distanciaM: distM,
+      duracaoS: durS,
+      velocidadeKmh: (distM && durS) ? Math.round((distM / 1000) / (durS / 3600) * 10) / 10 : null,
+      amostra: amostrarPercurso(latlng.slice(s, e + 1))
+    });
+  }
+  // Descarta troços residuais muito mais curtos que a mediana (ex.: regresso parcial ao carro)
+  if (voltas.length > 1) {
+    const distancias = voltas.map(v => v.distanciaM).filter(Boolean).sort((a,b) => a-b);
+    const mediana = distancias[Math.floor(distancias.length / 2)];
+    return voltas.filter(v => !v.distanciaM || v.distanciaM >= mediana * 0.4);
+  }
+  return voltas;
+}
 
 async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
   try {
@@ -269,13 +330,11 @@ async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
       return res.status(400).json({ error: 'Só é possível comparar saídas outdoor de bicicleta ou corrida' });
     }
 
-    // Traçado GPS da actividade alvo
-    const alvoStreamsRes = await fetch(`https://intervals.icu/api/v1/activity/${activityId}/streams?types=latlng`, { headers: { 'Authorization': authHeader } });
-    if (!alvoStreamsRes.ok) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS' });
-    const alvoStreams  = await alvoStreamsRes.json();
-    const alvoLatlng   = alvoStreams.find(s => s.type === 'latlng')?.data;
-    const alvoAmostra  = amostrarPercurso(alvoLatlng);
-    if (!alvoAmostra) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS suficientes' });
+    // Traçado GPS da actividade alvo + deteção de voltas
+    const alvoStreams = await buscarStreamsCompletos(activityId, authHeader);
+    if (!alvoStreams) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS suficientes' });
+    const alvoVoltas = detectarVoltas(alvoStreams);
+    if (!alvoVoltas.length) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS suficientes' });
 
     // Histórico do mesmo tipo (~13 meses, já alinhado com o resto da app)
     const currentYear = new Date().getFullYear();
@@ -287,29 +346,39 @@ async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
     if (!listaRes.ok) throw new Error('Erro ao buscar histórico de actividades');
     const todas = await listaRes.json();
 
-    // Fase 1 — filtro barato (margens largas, o GPS é que decide de facto)
+    // Fase 1 — filtro barato (margens largas, o GPS é que decide de facto).
+    // Compara contra a MAIOR volta individual do alvo também, para não perder
+    // saídas mais curtas que na verdade são só 1 volta do mesmo circuito.
+    const maiorVoltaAlvo = alvoVoltas.reduce((m, v) => (v.distanciaM || 0) > (m || 0) ? v.distanciaM : m, 0);
     const dentroMargem = (a, b, margem) => b > 0 && Math.abs(a - b) / b <= margem;
-    const candidatos = todas.filter(w =>
-      w.id !== alvo.id &&
-      (w.type || '').toLowerCase() === tipo &&
-      dentroMargem(w.distance || 0, alvo.distance || 0, 0.20) &&
-      dentroMargem(w.total_elevation_gain || 0, alvo.total_elevation_gain || 0, 0.20) &&
-      dentroMargem(w.moving_time || 0, alvo.moving_time || 0, 0.25)
-    ).slice(0, MAX_CANDIDATOS_GPS);
+    const candidatos = todas.filter(w => {
+      if (w.id === alvo.id || (w.type || '').toLowerCase() !== tipo) return false;
+      const bateCertoTotal = dentroMargem(w.distance || 0, alvo.distance || 0, 0.20);
+      const bateCertoVolta = maiorVoltaAlvo && dentroMargem(w.distance || 0, maiorVoltaAlvo, 0.20);
+      return (bateCertoTotal || bateCertoVolta) &&
+        dentroMargem(w.total_elevation_gain || 0, alvo.total_elevation_gain || 0, 0.25) &&
+        (bateCertoTotal ? dentroMargem(w.moving_time || 0, alvo.moving_time || 0, 0.25) : true);
+    }).slice(0, MAX_CANDIDATOS_GPS);
 
-    // Fase 2 — comparação de forma real (só para os candidatos da fase 1)
+    // Fase 2 — comparação de forma real, volta a volta (não a saída inteira
+    // de uma vez), para apanhar o caso de circuitos com número de voltas
+    // diferente entre dias.
     const encontrados = [];
     for (const c of candidatos) {
       try {
-        const sRes = await fetch(`https://intervals.icu/api/v1/activity/${c.id}/streams?types=latlng`, { headers: { 'Authorization': authHeader } });
-        if (!sRes.ok) continue;
-        const streams = await sRes.json();
-        const latlng  = streams.find(s => s.type === 'latlng')?.data;
-        const amostra = amostrarPercurso(latlng);
-        if (!amostra) continue;
+        const cStreams = await buscarStreamsCompletos(c.id, authHeader);
+        if (!cStreams) continue;
+        const cVoltas = detectarVoltas(cStreams);
+        if (!cVoltas.length) continue;
 
-        const distMedia = distanciaMediaEntrePercursos(alvoAmostra, amostra);
-        if (distMedia <= LIMIAR_PERCURSO_IGUAL_M) {
+        let melhor = null;
+        for (const va of alvoVoltas) {
+          for (const vc of cVoltas) {
+            const d = distanciaMediaEntrePercursos(va.amostra, vc.amostra);
+            if (!melhor || d < melhor) melhor = d;
+          }
+        }
+        if (melhor !== null && melhor <= LIMIAR_PERCURSO_IGUAL_M) {
           encontrados.push({
             id: c.id,
             nome: c.name,
@@ -317,7 +386,8 @@ async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
             distancia: c.distance,
             duracao: c.moving_time,
             desnivel: c.total_elevation_gain,
-            distanciaMediaM: Math.round(distMedia)
+            distanciaMediaM: Math.round(melhor),
+            numVoltasDetectadas: cVoltas.length
           });
         }
       } catch (e) {
@@ -327,12 +397,29 @@ async function handleFindSimilarRoutes(req, res, athleteId, authHeader) {
 
     encontrados.sort((a, b) => new Date(b.data) - new Date(a.data));
     return res.status(200).json({
-      alvo: { id: alvo.id, nome: alvo.name, data: alvo.start_date_local },
+      alvo: { id: alvo.id, nome: alvo.name, data: alvo.start_date_local, numVoltasDetectadas: alvoVoltas.length },
       candidatosAnalisados: candidatos.length,
       encontrados
     });
   } catch (err) {
     console.error('find-similar-routes:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+// ── Voltas dentro de UMA saída (equivalente ao cartão "Voltas de bicicleta" do Strava) ──
+async function handleDetectLaps(req, res, authHeader) {
+  try {
+    const { activityId } = req.body;
+    if (!activityId) return res.status(400).json({ error: 'activityId obrigatório' });
+
+    const streams = await buscarStreamsCompletos(activityId, authHeader);
+    if (!streams) return res.status(400).json({ error: 'Esta actividade não tem dados de GPS suficientes' });
+
+    const voltas = detectarVoltas(streams);
+    return res.status(200).json({ voltas, totalVoltas: voltas.length });
+  } catch (err) {
+    console.error('detect-laps:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }

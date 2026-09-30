@@ -251,8 +251,14 @@ export function buildPromptTreinosTeste(tipos, athleteData, recentWorkouts, dura
     : '';
 
   const acwrLinha = acwr ? ` | ACWR ${acwr.valor} (${acwr.banda})` : '';
-  const acwrNota  = acwr && (acwr.banda === 'atenção' || acwr.banda === 'RISCO ELEVADO')
-    ? `\n\nSINAL DE RISCO — ACWR ${acwr.valor} (${acwr.banda}): ${acwr.nota}. Isto tem prioridade sobre o TSB isolado — mesmo que o TSB pareça bom, se o ACWR está nesta banda, reduz intensidade e/ou volume do treino de hoje face ao habitual para este tipo.`
+  const acwrNota  = acwr
+    ? (acwr.banda === 'RISCO ELEVADO'
+        ? `\n\nSINAL DE RISCO — ACWR ${acwr.valor} (RISCO ELEVADO): ${acwr.nota}. OBRIGATÓRIO: reduz o TSS-alvo em pelo menos 20-30% face ao habitual para este tipo, e considera despromover para um tipo mais suave (ex.: Sweet Spot→Endurance, Threshold→Tempo). Isto tem prioridade sobre o TSB isolado.`
+      : acwr.banda === 'atenção'
+        ? `\n\nSINAL DE ATENÇÃO — ACWR ${acwr.valor} (atenção): ${acwr.nota}. OBRIGATÓRIO: reduz o TSS-alvo em 10-15% face ao habitual para este tipo (menos duração ou menos picos de intensidade), mesmo que o TSB pareça bom.`
+      : acwr.banda === 'destreino'
+        ? `\n\nSINAL DE MARGEM — ACWR ${acwr.valor} (destreino): ${acwr.nota}. Isto é uma OPORTUNIDADE, não um risco: se o TSB e o wellness também permitirem, podes AUMENTAR o TSS-alvo em 10-15% face ao habitual para este tipo (mais duração, um pico extra, ou intensidade ligeiramente mais alta) em vez de gerares um treino "standard". Não ignores este sinal — usa-o para justificar um treino um pouco mais exigente do que farias sem ele.`
+      : '') // zona segura — sem ajuste especial
     : '';
 
   const taperLinha = taper ? ` | PROVA em ${taper.dias}d (${taper.fase})` : '';
@@ -260,7 +266,7 @@ export function buildPromptTreinosTeste(tipos, athleteData, recentWorkouts, dura
 
   const monotonyLinha = monotony ? ` | Monotonia ${monotony.monotonia} (${monotony.banda})` : '';
   const monotonyNota  = monotony && monotony.banda !== 'saudável'
-    ? `\n\nMONOTONIA DA SEMANA — ${monotony.banda}: ${monotony.nota}`
+    ? `\n\nMONOTONIA DA SEMANA — ${monotony.banda}: ${monotony.nota}. OBRIGATÓRIO: ${monotony.banda === 'RISCO ELEVADO' ? 'este treino tem de contrastar claramente com os últimos dias — se os últimos treinos foram moderados/duros, faz hoje algo nitidamente mais fácil (reduz TSS-alvo ~20%); se foram todos fáceis, um estímulo mais definido' : 'introduz mais contraste face aos últimos dias (reduz ou aumenta o TSS-alvo em ~10% conforme o padrão recente)'}.`
     : '';
 
   const tidLinha = tid ? ` | TID(${tid.janelaDias}d) baixa ${tid.pctBaixa}% / moderada ${tid.pctMod}% / alta ${tid.pctAlta}%` : '';
@@ -282,6 +288,7 @@ REGRAS CRÍTICAS:
 5. Aquecimento e arrefecimento como arrays de degraus [{duracao, zona}]
 6. PROGRESSÃO CRESCENTE (obrigatório para Threshold, Sweet Spot, VO2 Max, Anaerobic, Sprint): os esforços mais intensos e longos ficam sempre na segunda metade do treino. O atleta deve sentir que o treino "cresce" — nunca começa no máximo. Para Recovery, Endurance, Tempo e Over-Under, mantém a lógica própria de cada tipo.
 7. "contexto_hoje" TEM de referir explicitamente, sempre que existam, o TSB, o ACWR, a monotonia/TID e o contexto de prova/táper — não apenas um deles. Se houver qualquer sinal de risco (ACWR alto, monotonia elevada, excesso de zona cinzenta) ou táper activo, isso tem prioridade sobre a intensidade normal do tipo pedido, mesmo que a sacrifique.
+8. OBRIGATÓRIO — OS AJUSTES TÊM DE APARECER NOS NÚMEROS, NÃO SÓ NO TEXTO: se alguma das notas acima (ACWR, Monotonia) pedir para aumentar ou reduzir o TSS-alvo em X%, o "duracao_total" e/ou a intensidade dos blocos do segmento_principal TÊM de reflectir essa mudança face ao que gerarias sem esse sinal — um treino cujo TSS final é igual ao que geraria num dia "normal" não cumpriu esta regra, mesmo que o texto mencione os números. Não te limites a citar o ACWR/Monotonia na explicação sem que a estrutura do treino mude de facto.
 
 EXEMPLOS DE SEGMENTO_PRINCIPAL por tipo (usa como inspiração, NÃO copies exactamente — gera variações criativas):
 
