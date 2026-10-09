@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v149 - Dashboard Inteligente</title>
+<title>Treino App v150 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -932,7 +932,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v149</div>
+      <div class="header-title">TREINO <em>APP</em> v150</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1628,6 +1628,21 @@ footer {
         <button onclick="sugerirReceitaIA()" id="btn-sugerir-receita" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">✨ Sugerir</button>
       </div>
 
+      <!-- Importar receita de link / texto -->
+      <div style="background:var(--paper2);border:1px solid var(--border2);border-radius:12px;padding:14px 16px;margin-bottom:20px">
+        <div style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:10px">
+          <span style="color:var(--ink);font-weight:600">🔗 Importar receita</span> — cola o link de um vídeo do Instagram, TikTok ou YouTube. A IA lê a legenda/descrição e preenche a receita para reveres.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="receita-import-url" type="url" placeholder="https://www.instagram.com/reel/..." style="flex:1;min-width:200px;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit">
+          <button onclick="importarReceita()" id="btn-importar-receita" style="background:var(--paper3);border:1px solid var(--border2);border-radius:8px;color:var(--ink);padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">📥 Importar</button>
+        </div>
+        <details id="receita-import-texto-wrap" style="margin-top:10px">
+          <summary style="font-size:12px;color:var(--muted);cursor:pointer">Ou cola aqui a legenda/descrição (se o link não funcionar)</summary>
+          <textarea id="receita-import-texto" rows="5" placeholder="Cola a legenda ou descrição do vídeo, onde está a receita…" style="width:100%;margin-top:8px;background:var(--paper3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink);font-family:inherit;resize:vertical"></textarea>
+        </details>
+      </div>
+
       <!-- Filtro por categoria -->
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px" id="receitas-filtros">
         <button class="receita-filtro active" onclick="filtrarReceitas('todas')">Todas</button>
@@ -1922,12 +1937,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v149 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v150 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v149"></script>
+<script src="app.js?v150"></script>
 </body>
 </html>

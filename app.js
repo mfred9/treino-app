@@ -3751,6 +3751,46 @@ async function sugerirReceitaIA() {
   }
 }
 
+async function importarReceita() {
+  const url   = (document.getElementById('receita-import-url').value || '').trim();
+  const texto = (document.getElementById('receita-import-texto').value || '').trim();
+  if (!url && !texto) { showAlert('Cola um link ou o texto da receita.'); return; }
+
+  const btn = document.getElementById('btn-importar-receita');
+  btn.disabled = true; btn.textContent = '⏳ A importar...';
+
+  try {
+    const res = await fetch(`${API_BASE}/receitas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modo: 'importar', url, texto, model: selectedModel, provider: selectedProvider })
+    });
+    const data = await res.json().catch(() => ({ error: 'Resposta inválida do servidor' }));
+    if (!res.ok || data.error) {
+      if (data.precisaTexto) { // link não legível → abrir o campo de texto
+        document.getElementById('receita-import-texto-wrap').open = true;
+        document.getElementById('receita-import-texto').focus();
+      }
+      throw new Error(data.error || 'Erro ao importar');
+    }
+
+    const r = data.receita;
+    document.getElementById('receita-titulo').value       = r.titulo || '';
+    document.getElementById('receita-categoria').value    = r.categoria || 'refeição normal';
+    document.getElementById('receita-ingredientes').value = r.ingredientes || '';
+    document.getElementById('receita-modo').value         = r.modoPreparacao || '';
+    document.getElementById('receita-edit-id').value      = '';
+    document.getElementById('receita-form-titulo-label').textContent = '📥 Receita importada — revê e guarda';
+    document.getElementById('receita-form-container').style.display = 'block';
+    document.getElementById('receita-form-container').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    showAlert('✅ Receita importada! Revê e guarda.', 'success');
+  } catch (err) {
+    showAlert('❌ ' + err.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = '📥 Importar';
+  }
+}
+
 // ── TAB CORRIDA ───────────────────────────────────────────────────────────────
 
 const TIPO_TREINO_COR = {

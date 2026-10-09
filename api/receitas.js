@@ -17,6 +17,104 @@ const KEY_RESUMOS_INDEX = 'resumos_mensais_index';
 const KEY_PROVA       = 'prova_activa';
 const KEY_PLANO_PROVA = 'plano_prova';
 
+// ═══════════════════════════════════════════════════════════════════════════
+// IMPORTAR RECEITA A PARTIR DE LINK (Instagram / TikTok / YouTube) OU TEXTO
+// Só lê a legenda/descrição pública do link — se a receita estiver apenas no
+// vídeo (falada ou escrita no ecrã) não há texto para extrair. Allowlist de
+// domínios para o servidor não ser usado a buscar URLs arbitrários (SSRF).
+// ═══════════════════════════════════════════════════════════════════════════
+const HOSTS_PERMITIDOS = [
+  'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be',
+  'tiktok.com', 'www.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
+  'instagram.com', 'www.instagram.com'
+];
+const UA_BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const CATEGORIAS_RECEITA = ['pré-treino', 'pós-treino', 'pequeno-almoço', 'refeição normal'];
+
+export function hostPermitido(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return u.protocol === 'https:' && HOSTS_PERMITIDOS.includes(u.hostname.toLowerCase());
+  } catch { return false; }
+}
+
+export function decodeHtml(s) {
+  return (s || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+// Lê o conteúdo de uma <meta property|name="..."> — independente da ordem dos atributos e do tipo de aspas
+export function metaContent(html, prop) {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    const p = tag.match(/(?:property|name)=(?:"([^"]*)"|'([^']*)')/i);
+    if (!p || (p[1] ?? p[2]).toLowerCase() !== prop) continue;
+    const c = tag.match(/content=(?:"([^"]*)"|'([^']*)')/i);
+    if (c) return decodeHtml(c[1] ?? c[2]);
+  }
+  return '';
+}
+
+async function lerYoutube(urlStr) {
+  const r = await fetch(urlStr, {
+    headers: { 'User-Agent': UA_BROWSER, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8', 'Cookie': 'CONSENT=YES+1' },
+    redirect: 'follow'
+  });
+  if (!r.ok) throw new Error(`YouTube devolveu ${r.status}`);
+  if (!hostPermitido(r.url)) throw new Error('redirecionamento para domínio não permitido');
+  const html = await r.text();
+  const titulo = metaContent(html, 'og:title');
+  let texto = '';
+  const m = html.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/);
+  if (m) { try { texto = JSON.parse(`"${m[1]}"`); } catch { /* ignora */ } }
+  if (!texto) texto = metaContent(html, 'og:description');
+  return { titulo, texto };
+}
+
+async function lerTiktok(urlStr) {
+  let finalUrl = urlStr;
+  const host = new URL(urlStr).hostname.toLowerCase();
+  if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') { // link curto → resolver o redirecionamento
+    const r = await fetch(urlStr, { headers: { 'User-Agent': UA_BROWSER }, redirect: 'follow' });
+    if (hostPermitido(r.url)) finalUrl = r.url;
+  }
+  const o = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(finalUrl)}`, { headers: { 'User-Agent': UA_BROWSER } });
+  if (!o.ok) throw new Error(`TikTok devolveu ${o.status}`);
+  const j = await o.json();
+  return { titulo: j.author_name ? `TikTok de ${j.author_name}` : '', texto: j.title || '' };
+}
+
+async function lerInstagram(urlStr) {
+  const r = await fetch(urlStr, { headers: { 'User-Agent': UA_BROWSER, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8' }, redirect: 'follow' });
+  if (!r.ok) throw new Error(`Instagram devolveu ${r.status}`);
+  if (!hostPermitido(r.url)) throw new Error('o Instagram pediu login');
+  const html = await r.text();
+  return { titulo: metaContent(html, 'og:title'), texto: metaContent(html, 'og:description') || metaContent(html, 'description') };
+}
+
+export function promptImportarReceita(fonte, titulo, corpo) {
+  return `Extrai uma receita do texto abaixo (legenda/descrição de ${fonte === 'texto' ? 'um vídeo ou publicação' : 'um vídeo de ' + fonte}).
+
+REGRAS:
+- Usa APENAS o que está no texto. Não inventes ingredientes nem quantidades.
+- Escreve em português europeu (traduz se necessário), mantendo as quantidades e unidades originais.
+- Se o texto NÃO contiver uma receita (ingredientes/preparação), responde apenas {"semReceita": true}.
+- "categoria" tem de ser exactamente uma de: "pré-treino", "pós-treino", "pequeno-almoço", "refeição normal". Escolhe a mais adequada para um atleta de XCO MTB.
+- "ingredientes": uma linha por ingrediente, cada uma a começar por "- ".
+- "modoPreparacao": passos numerados ("1. ...", "2. ..."), uma linha por passo. Se o texto não tiver passos, deixa "".
+
+${titulo ? 'TÍTULO DO VÍDEO: ' + titulo + '\\n' : ''}TEXTO:
+"""
+${corpo.slice(0, 6000)}
+"""
+
+Responde APENAS JSON sem markdown:
+{"titulo": "...", "categoria": "...", "ingredientes": "- ...\\n- ...", "modoPreparacao": "1. ...\\n2. ..."}`;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -78,7 +176,7 @@ export default async function handler(req, res) {
 
   // ── POST — criar/actualizar receita ou sugerir via IA ──────────────────────
   if (req.method === 'POST') {
-    const { id, titulo, ingredientes, modoPreparacao, categoria, modo, ftp, tss, tipo, duracao, model, provider, prompt, mes, salvar } = req.body || {};
+    const { id, titulo, ingredientes, modoPreparacao, categoria, modo, ftp, tss, tipo, duracao, model, provider, prompt, mes, salvar, url: linkImport, texto: textoImport } = req.body || {};
 
     // Modo prova — guardar prova e/ou gerar plano via IA
     if (modo === 'prova') {
@@ -191,6 +289,53 @@ export default async function handler(req, res) {
           texto = oData.choices?.[0]?.message?.content || '';
         }
         return res.status(200).json({ texto: texto.trim() });
+      } catch (err) {
+        return res.status(500).json({ error: 'Erro na IA: ' + err.message });
+      }
+    }
+
+    // Modo importar — ler legenda/descrição de um link (ou texto colado) e extrair a receita via IA (sem guardar)
+    if (modo === 'importar') {
+      const providerKey = { google: process.env.GOOGLE_API_KEY, groq: process.env.GROQ_API_KEY, mistral: process.env.MISTRAL_API_KEY, cerebras: process.env.CEREBRAS_API_KEY }[provider || 'google'];
+      if (!providerKey) return res.status(500).json({ error: 'API Key não configurada.' });
+
+      let fonte = 'texto', tituloFonte = '', corpo = (textoImport || '').trim();
+
+      if (corpo.length < 30) { // sem texto colado → tentar ler o link
+        const link = (linkImport || '').trim();
+        if (!link) return res.status(400).json({ error: 'Cola um link ou o texto da receita.' });
+        if (!hostPermitido(link)) {
+          return res.status(400).json({ error: 'Link não suportado — usa um link https do Instagram, TikTok ou YouTube, ou cola o texto da receita.', precisaTexto: true });
+        }
+        const host = new URL(link).hostname.toLowerCase();
+        try {
+          let lido;
+          if (host.includes('youtube') || host === 'youtu.be') { fonte = 'youtube';   lido = await lerYoutube(link); }
+          else if (host.includes('tiktok'))                    { fonte = 'tiktok';    lido = await lerTiktok(link); }
+          else                                                 { fonte = 'instagram'; lido = await lerInstagram(link); }
+          tituloFonte = lido.titulo || '';
+          corpo = (lido.texto || '').trim();
+        } catch (e) {
+          console.warn('[importar] falha a ler o link:', e.message);
+          return res.status(422).json({ error: `Não consegui ler o link (${e.message}). Cola a legenda/descrição no campo de texto.`, precisaTexto: true });
+        }
+      }
+
+      if (corpo.length < 30) {
+        return res.status(422).json({ error: 'O link não tem texto suficiente — a receita pode estar só no vídeo. Cola a legenda/descrição manualmente.', precisaTexto: true });
+      }
+
+      try {
+        const { callAI } = await import('./workout-engine-v2.js');
+        const parsed = await callAI(promptImportarReceita(fonte, tituloFonte, corpo), { model: model || 'gemini-2.5-flash', provider: provider || 'google', apiKey: providerKey });
+        if (parsed.semReceita || !String(parsed.ingredientes || '').trim()) {
+          return res.status(422).json({
+            error: fonte === 'texto' ? 'Não encontrei uma receita no texto colado.' : 'Não encontrei uma receita na legenda deste link. Cola o texto da receita manualmente.',
+            precisaTexto: fonte !== 'texto'
+          });
+        }
+        if (!CATEGORIAS_RECEITA.includes(parsed.categoria)) parsed.categoria = 'refeição normal';
+        return res.status(200).json({ receita: parsed, fonte });
       } catch (err) {
         return res.status(500).json({ error: 'Erro na IA: ' + err.message });
       }
