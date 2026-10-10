@@ -87,12 +87,49 @@ async function lerTiktok(urlStr) {
   return { titulo: j.author_name ? `TikTok de ${j.author_name}` : '', texto: j.title || '' };
 }
 
+// Tenta extrair a legenda de dentro do blob JSON que o Instagram embute na página
+// (vários formatos consoante a versão: "caption":{"text":"..."} ou "edge_media_to_caption")
+function legendaDeJsonEmbutido(html) {
+  let m = html.match(/"caption"\s*:\s*\{\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!m) m = html.match(/"edge_media_to_caption"\s*:\s*\{\s*"edges"\s*:\s*\[\s*\{\s*"node"\s*:\s*\{\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!m) return '';
+  try { return JSON.parse(`"${m[1]}"`); } catch { return ''; }
+}
+
+function pareceLoginWall(html, finalUrl) {
+  if (!hostPermitido(finalUrl)) return true;
+  if (/\/accounts\/login/i.test(finalUrl)) return true;
+  const titulo = metaContent(html, 'og:title') || (html.match(/<title>([^<]*)<\/title>/i) || [])[1] || '';
+  return /login|iniciar sess[aã]o|log in/i.test(titulo) && !metaContent(html, 'og:description');
+}
+
 async function lerInstagram(urlStr) {
   const r = await fetch(urlStr, { headers: { 'User-Agent': UA_BROWSER, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8' }, redirect: 'follow' });
   if (!r.ok) throw new Error(`Instagram devolveu ${r.status}`);
-  if (!hostPermitido(r.url)) throw new Error('o Instagram pediu login');
   const html = await r.text();
-  return { titulo: metaContent(html, 'og:title'), texto: metaContent(html, 'og:description') || metaContent(html, 'description') };
+
+  if (!pareceLoginWall(html, r.url)) {
+    const texto = legendaDeJsonEmbutido(html) || metaContent(html, 'og:description') || metaContent(html, 'description');
+    if (texto) return { titulo: metaContent(html, 'og:title'), texto };
+  }
+
+  // Página normal bloqueada/sem legenda → tentar a página de embed pública
+  // (feita pelo Instagram para ser incorporada noutros sites; historicamente
+  // menos restritiva do que a página normal, mas não é garantido).
+  const semQuery = urlStr.split('?')[0].replace(/\/$/, '');
+  const embedUrl = `${semQuery}/embed/captioned/`;
+  const re = await fetch(embedUrl, { headers: { 'User-Agent': UA_BROWSER, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8' }, redirect: 'follow' });
+  if (!re.ok) throw new Error('o Instagram pediu login');
+  const htmlEmbed = await re.text();
+  if (!hostPermitido(re.url) && !re.url.includes('instagram.com')) throw new Error('o Instagram pediu login');
+
+  const texto =
+    legendaDeJsonEmbutido(htmlEmbed) ||
+    metaContent(htmlEmbed, 'og:description') ||
+    (htmlEmbed.match(/<div class="Caption"[^>]*>([\s\S]*?)<\/div>/i) || [])[1]?.replace(/<[^>]+>/g, '').trim();
+
+  if (!texto) throw new Error('o Instagram pediu login');
+  return { titulo: metaContent(html, 'og:title') || metaContent(htmlEmbed, 'og:title'), texto: decodeHtml(texto) };
 }
 
 export function promptImportarReceita(fonte, titulo, corpo) {
