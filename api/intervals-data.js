@@ -25,6 +25,9 @@ export default async function handler(req, res) {
     if (action === 'detect-laps') {
       return await handleDetectLaps(req, res, authHeader);
     }
+    if (action === 'power-curve') {
+      return await handlePowerCurve(req, res, athleteId, authHeader);
+    }
 
     // 1. Dados do atleta
     const athleteRes = await fetch(
@@ -420,6 +423,99 @@ async function handleDetectLaps(req, res, authHeader) {
     return res.status(200).json({ voltas, totalVoltas: voltas.length });
   } catch (err) {
     console.error('detect-laps:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// "POTÊNCIA & PRs" — compara a curva de potência de uma saída com o recorde
+// de sempre do atleta. Parsing defensivo porque a forma exacta da resposta
+// não está 100% documentada publicamente (mesma situação do mmp-model).
+// ═══════════════════════════════════════════════════════════════════════════
+
+const DURACOES_POTENCIA = [
+  { label: '5seg',  secs: 5 },    { label: '15seg', secs: 15 },
+  { label: '30seg', secs: 30 },   { label: '1min',  secs: 60 },
+  { label: '2min',  secs: 120 },  { label: '3min',  secs: 180 },
+  { label: '5min',  secs: 300 },  { label: '8min',  secs: 480 },
+  { label: '10min', secs: 600 },  { label: '15min', secs: 900 },
+  { label: '20min', secs: 1200 }, { label: '30min', secs: 1800 },
+  { label: '60min', secs: 3600 }
+];
+
+function extrairCurva(resp) {
+  if (!resp) return [];
+  if (Array.isArray(resp)) {
+    if (resp.length && typeof resp[0] === 'object') {
+      return resp.map(p => ({
+        secs:  p.secs ?? p.seconds ?? p.duration ?? p.t,
+        watts: p.watts ?? p.power ?? p.w
+      })).filter(p => Number.isFinite(p.secs) && Number.isFinite(p.watts));
+    }
+    return [];
+  }
+  if (Array.isArray(resp.secs) && Array.isArray(resp.watts)) {
+    return resp.secs.map((s, i) => ({ secs: s, watts: resp.watts[i] })).filter(p => Number.isFinite(p.secs) && Number.isFinite(p.watts));
+  }
+  if (Array.isArray(resp.curve)) return extrairCurva(resp.curve);
+  if (Array.isArray(resp.list)) return extrairCurva(resp.list);
+  return [];
+}
+
+function wattsNaDuracao(curva, targetSecs) {
+  if (!curva.length) return null;
+  let melhor = null, melhorDif = Infinity;
+  for (const p of curva) {
+    const dif = Math.abs(p.secs - targetSecs);
+    if (dif < melhorDif) { melhorDif = dif; melhor = p; }
+  }
+  if (!melhor || melhorDif > targetSecs * 0.25) return null;
+  return Math.round(melhor.watts);
+}
+
+async function handlePowerCurve(req, res, athleteId, authHeader) {
+  try {
+    const { activityId } = req.body;
+    if (!activityId) return res.status(400).json({ error: 'activityId obrigatório' });
+
+    const curvaRes = await fetch(`https://intervals.icu/api/v1/activity/${activityId}/power-curve`, { headers: { 'Authorization': authHeader } });
+    if (!curvaRes.ok) return res.status(400).json({ error: 'Esta actividade não tem curva de potência (sem dados de potência?)' });
+    const curvaRaw = await curvaRes.json();
+    console.log('[power-curve] activity response (debug):', JSON.stringify(curvaRaw).slice(0, 500));
+    const curvaActividade = extrairCurva(curvaRaw);
+    if (!curvaActividade.length) return res.status(400).json({ error: 'Não consegui ler a curva de potência desta actividade' });
+
+    let curvaRecorde = [];
+    try {
+      const recordeRes = await fetch(
+        `https://intervals.icu/api/v1/athlete/${athleteId}/power-curves?curves=90d,all`,
+        { headers: { 'Authorization': authHeader } }
+      );
+      if (recordeRes.ok) {
+        const recordeRaw = await recordeRes.json();
+        console.log('[power-curve] athlete all-time response (debug):', JSON.stringify(recordeRaw).slice(0, 500));
+        curvaRecorde = extrairCurva(recordeRaw) ||
+          extrairCurva(Array.isArray(recordeRaw) ? recordeRaw[recordeRaw.length - 1] : recordeRaw?.all);
+      } else {
+        console.warn('[power-curve] athlete power-curves devolveu status', recordeRes.status);
+      }
+    } catch (e) {
+      console.warn('[power-curve] falha ao buscar recorde de sempre:', e.message);
+    }
+
+    const linhas = DURACOES_POTENCIA.map(d => {
+      const watts   = wattsNaDuracao(curvaActividade, d.secs);
+      const recorde = wattsNaDuracao(curvaRecorde, d.secs);
+      return {
+        label: d.label,
+        watts,
+        isPR: watts !== null && recorde !== null && watts >= recorde
+      };
+    }).filter(l => l.watts !== null);
+
+    return res.status(200).json({ linhas, temRecorde: curvaRecorde.length > 0 });
+  } catch (err) {
+    console.error('power-curve:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }

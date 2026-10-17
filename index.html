@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Treino App v151 - Dashboard Inteligente</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#e85d04">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Treino App">
+<title>Treino App v154 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -932,7 +940,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v151</div>
+      <div class="header-title">TREINO <em>APP</em> v154</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1004,7 +1012,6 @@ footer {
 <!-- TAB NAV -->
 <nav class="tab-nav">
   <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
-  <button class="tab-btn" onclick="switchTab('dashboard-teste')">🧪 Dashboard Teste</button>
   <button class="tab-btn" onclick="switchTab('features')">⚡ Features</button>
   <button class="tab-btn" onclick="switchTab('plan7')">📅 7 Dias / Prova</button>
   <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback<span id="feedback-pendentes-badge" style="display:none"></span></button>
@@ -1126,6 +1133,10 @@ footer {
             <option value="75">75 min</option>
             <option value="90">90 min</option>
           </select>
+          <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
+            <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">🏁 Prova em</span>
+            <input type="date" id="race-date" style="background:transparent;border:none;outline:none;font-size:13px;color:var(--ink);font-family:inherit">
+          </div>
           <table id="eftp-table" class="eftp-table" style="display:none"><tbody>
             <tr><th title="Modelo oficial do Intervals.icu (mesmo valor das definições da tua conta)">Intervals</th><th title="Campo eFTP da atividade de ciclismo mais recente que o tenha calculado">Última atividade</th><th title="Estimativa própria (95% da melhor potência normalizada recente) — só usada se as outras duas fontes falharem">Local</th></tr>
             <tr><td id="eftp-cell-mmp">N/A</td><td id="eftp-cell-activity">N/A</td><td id="eftp-cell-local">N/A</td></tr>
@@ -1175,14 +1186,15 @@ footer {
             <thead>
               <tr>
                 <th>Data</th><th>Tipo</th><th>Duração</th>
-                <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RC Médio</th><th>RC Máximo</th>
+                <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RC Médio</th><th>RC Máximo</th><th>🔁</th><th>🏁</th><th>⚡</th>
               </tr>
             </thead>
             <tbody id="history-tbody">
-              <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar...</td></tr>
+              <tr><td colspan="11" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar...</td></tr>
             </tbody>
           </table>
         </div>
+        <div id="rota-result-container" style="margin-top:14px"></div>
 
         <!-- MYWHOOSH -->
         <div class="mywhoosh-section">
@@ -1248,61 +1260,6 @@ footer {
 
   </div> <!-- /tab-dashboard -->
 
-  <!-- ══ TAB: DASHBOARD TESTE — 100% isolada, usa endpoint próprio ══ -->
-  <div id="tab-dashboard-teste" class="tab-panel">
-    <div style="max-width:680px">
-      <div style="font-size:13px;color:var(--muted);background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;margin-bottom:20px;line-height:1.6">
-        🧪 Ambiente de teste — usa o mesmo FTP/CTL/ATL/TSB e os mesmos treinos recentes da aba Dashboard, mas gera a recomendação através de um endpoint isolado (<code>generate-recommendations-v2-teste</code>) com prompt melhorado: ACWR e táper de prova. Não afecta a rotação de tipos nem os dados da aba principal.
-      </div>
-
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
-        <select id="duration-select-teste" style="background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--ink);font-family:inherit;cursor:pointer">
-          <option value="45">45 min</option>
-          <option value="60" selected>60 min</option>
-          <option value="75">75 min</option>
-          <option value="90">90 min</option>
-        </select>
-        <table id="eftp-table-teste" class="eftp-table" style="display:none"><tbody>
-          <tr><th title="Modelo oficial do Intervals.icu (mesmo valor das definições da tua conta)">Intervals</th><th title="Campo eFTP da atividade de ciclismo mais recente que o tenha calculado">Última atividade</th><th title="Estimativa própria (95% da melhor potência normalizada recente) — só usada se as outras duas fontes falharem">Local</th></tr>
-          <tr><td id="eftp-cell-mmp-teste">N/A</td><td id="eftp-cell-activity-teste">N/A</td><td id="eftp-cell-local-teste">N/A</td></tr>
-        </tbody></table>
-        <span id="eftp-suggestion-badge-teste" class="eftp-badge" style="display:none"></span>
-        <div style="display:flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--border2);border-radius:8px;padding:7px 12px">
-          <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">🏁 Prova em</span>
-          <input type="date" id="race-date-teste" style="background:transparent;border:none;outline:none;font-size:13px;color:var(--ink);font-family:inherit">
-        </div>
-        <button id="btn-analyze-teste" class="btn-analyze" onclick="analyzeAndRecommendTeste()">🧪 Gerar recomendação (teste)</button>
-      </div>
-
-      <div id="teste-result-container">
-        <div class="empty-state">
-          <div class="empty-icon">🧪</div>
-          <p>Clica em "Gerar recomendação (teste)" para comparar com a aba principal</p>
-        </div>
-      </div>
-
-      <hr style="border:none;border-top:1px solid var(--border2);margin:28px 0">
-
-      <div style="font-size:16px;font-weight:600;margin-bottom:10px">🔁 Percursos iguais</div>
-      <div style="font-size:13px;color:var(--muted);margin-bottom:14px;line-height:1.6">
-        Clica no ícone 🔁 numa saída outdoor (bike ou corrida) para comparar o GPS com o histórico do último ano.
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Data</th><th>Tipo</th><th>Duração</th>
-              <th>Distância</th><th>Pot. Norm.</th><th>TSS</th><th>RC Médio</th><th>RC Máximo</th><th>🔁</th><th>🏁</th>
-            </tr>
-          </thead>
-          <tbody id="history-tbody-teste">
-            <tr><td colspan="10" style="text-align:center;padding:2rem;color:var(--text-3)">A carregar...</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div id="rota-result-container" style="margin-top:14px"></div>
-    </div>
-  </div> <!-- /tab-dashboard-teste -->
 
   <!-- ══ TAB: 7 DIAS ══ -->
   <div id="tab-plan7" class="tab-panel">
@@ -1937,12 +1894,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v151 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v154 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v151"></script>
+<script src="app.js?v154"></script>
 </body>
 </html>

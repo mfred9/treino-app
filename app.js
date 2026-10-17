@@ -201,8 +201,7 @@ function renderEftpBadge() {
 
   // Tabela informativa — mostra as 3 fontes em separado, "N/A" quando não existir.
   [
-    { table: 'eftp-table',       mmp: 'eftp-cell-mmp',       ativ: 'eftp-cell-activity',       local: 'eftp-cell-local' },
-    { table: 'eftp-table-teste', mmp: 'eftp-cell-mmp-teste', ativ: 'eftp-cell-activity-teste', local: 'eftp-cell-local-teste' }
+    { table: 'eftp-table', mmp: 'eftp-cell-mmp', ativ: 'eftp-cell-activity', local: 'eftp-cell-local' }
   ].forEach(ids => {
     const tabela = document.getElementById(ids.table);
     if (!tabela) return;
@@ -222,7 +221,7 @@ function renderEftpBadge() {
 
   // Sugestão de acção — SEMPRE aparece (nunca esconde). Por defeito "mantém";
   // só sugere subir quando há eFTP real e está ≥5% acima. Nunca sugere descer.
-  ['eftp-suggestion-badge', 'eftp-suggestion-badge-teste'].forEach(id => {
+  ['eftp-suggestion-badge'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     if (!ftp) { el.style.display = 'none'; return; }
@@ -348,7 +347,6 @@ function updateStatsUI() {
   if (statTssVal) statTssVal.textContent = Math.round(wTSS);
 
   renderEftpBadge();
-  updateHistoryUITeste();
 
   // RPE médio
   const rpeList = (appState.workouts||[]).filter(w => w.perceived_exertion).slice(0,5);
@@ -443,7 +441,7 @@ function updateHistoryUI() {
   const tbody = document.getElementById('history-tbody');
   const list  = appState.workouts || [];
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
     return;
   }
   const corrections = appState.hrCorrections || {};
@@ -453,6 +451,16 @@ function updateHistoryUI() {
     const maxHr   = corr.maxHr ?? w.max_heartrate;
     const hasCorr = !!(corr.avgHr || corr.maxHr);
     const rowBg   = hasCorr ? 'background:rgba(245,158,11,0.06);' : '';
+    const outdoor = isOutdoorRideOuRun(w);
+    const iconeRota = outdoor
+      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verificarPercursoIgualLinha('${w.id}', this)" title="Verificar percursos iguais">🔁</button>`
+      : `<span style="color:var(--text-3)">—</span>`;
+    const iconeVoltas = outdoor
+      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verVoltasLinha('${w.id}', this)" title="Ver voltas desta saída">🏁</button>`
+      : `<span style="color:var(--text-3)">—</span>`;
+    const iconePotencia = (w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0)
+      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verPotenciaLinha('${w.id}', this)" title="Ver curva de potência e PRs">⚡</button>`
+      : `<span style="color:var(--text-3)">—</span>`;
     return `<tr style="${rowBg}">
       <td>${formatDate(w.start_date_local)}</td>
       <td>${w.name || 'Treino'}</td>
@@ -462,6 +470,9 @@ function updateHistoryUI() {
       <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
       <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
       <td>${hrEditCell(w.id, 'maxHr', maxHr, !!corr.maxHr)}</td>
+      <td style="text-align:center">${iconeRota}</td>
+      <td style="text-align:center">${iconeVoltas}</td>
+      <td style="text-align:center">${iconePotencia}</td>
     </tr>`;
   }).join('');
 }
@@ -2444,6 +2455,8 @@ async function analyzeAndRecommendV2() {
   }
   const btn      = document.getElementById('btn-analyze');
   const duration = parseInt(document.getElementById('duration-select').value);
+  const raceDate = document.getElementById('race-date')?.value || null;
+  if (raceDate) localStorage.setItem('raceDate', raceDate);
   btn.disabled   = true;
 
   // Auto-sync antes de gerar — garante dados actualizados do Intervals.icu
@@ -2532,7 +2545,13 @@ async function analyzeAndRecommendV2() {
           provider:      selectedProvider,
           wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
           tipoUnico:     tipoRecomendado,
-          focoCadencia:  localStorage.getItem('focoCadencia') || null
+          focoCadencia:  localStorage.getItem('focoCadencia') || null,
+          raceDate,
+          workoutHistory: (appState.workouts || []).map(w => ({
+            date: w.start_date_local,
+            tss:  w.icu_training_load || 0,
+            zones: w.icu_zone_times || null
+          }))
         }),
         signal: controllerRec.signal
       });
@@ -2550,7 +2569,7 @@ async function analyzeAndRecommendV2() {
     }
     if (!resRec.ok) throw new Error(dataRec.error || `Erro ao gerar treino recomendado (status ${resRec.status})`);
 
-    const recomendado = { ...dataRec.recommendation, isRecomendado: true };
+    const recomendado = { ...dataRec.recommendation, isRecomendado: true, acwr: dataRec.acwr, taper: dataRec.taper, monotony: dataRec.monotony, tid: dataRec.tid };
     appState.recommendationsV2 = [recomendado, ...appState.recommendationsV2]
       .map((r, i) => ({ ...r, id: i + 1 }));
 
@@ -2654,10 +2673,27 @@ function updateRecommendationsUIV2() {
   grid.innerHTML = recs.map(rec => buildWkCardV2(rec, icons)).join('');
 }
 
+function corBandaRisco(b) {
+  return b === 'RISCO ELEVADO' ? '#ef4444' : (b === 'atenção' || b === 'destreino') ? '#f59e0b' : '#4ade80';
+}
+
 function buildWkCardV2(rec, icons) {
   const fallbackNote   = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
   const recomendadoTag = rec.isRecomendado ? `<span class="fallback-badge" style="background:rgba(74,222,128,0.15);color:#4ade80;border-color:rgba(74,222,128,0.4)">⭐ Recomendado</span>` : '';
   const miniViz = buildIntervalBars(rec, 26);
+
+  // Badges de ACWR/Monotonia/TID/táper — só existem no card real (não nos rascunhos)
+  const acwr = rec.acwr, monotony = rec.monotony, tid = rec.tid, taper = rec.taper;
+  const acwrBadge = (acwr && Number.isFinite(acwr.valor) && acwr.banda)
+    ? `<span class="fallback-badge" style="background:${corBandaRisco(acwr.banda)}26;color:${corBandaRisco(acwr.banda)};border-color:currentColor" title="Método: ${acwr.metodo}">ACWR ${acwr.valor} · ${acwr.banda}</span>` : '';
+  const taperBadge = (taper && taper.fase)
+    ? `<span class="fallback-badge" style="background:rgba(59,130,246,0.15);color:#3b82f6;border-color:rgba(59,130,246,0.4)">🏁 ${taper.fase}</span>` : '';
+  const monotonyBadge = (monotony && Number.isFinite(monotony.monotonia) && monotony.banda)
+    ? `<span class="fallback-badge" style="background:${corBandaRisco(monotony.banda)}26;color:${corBandaRisco(monotony.banda)};border-color:currentColor">Monotonia ${monotony.monotonia} · ${monotony.banda}</span>` : '';
+  const tidValido = tid && Number.isFinite(tid.pctBaixa) && Number.isFinite(tid.pctMod) && Number.isFinite(tid.pctAlta);
+  const tidBadge = tidValido
+    ? `<span class="fallback-badge" style="background:${tid.pctMod > 25 ? 'rgba(245,158,11,0.15)' : 'rgba(148,163,184,0.15)'};color:${tid.pctMod > 25 ? '#f59e0b' : 'var(--muted)'};border-color:currentColor" title="Últimos ${tid.janelaDias}d">TID ${tid.pctBaixa}/${tid.pctMod}/${tid.pctAlta}%</span>` : '';
+  const sinaisBadgesRow = [acwrBadge, taperBadge, monotonyBadge, tidBadge].filter(Boolean).join('');
 
   if (rec.isDraft) {
     // Card "rascunho" — valores estimados localmente, sem IA ainda.
@@ -2702,6 +2738,7 @@ function buildWkCardV2(rec, icons) {
           </div>
         </div>
       </div>
+      ${sinaisBadgesRow ? `<div class="wk-teste-badges-row" style="padding:0 12px">${sinaisBadgesRow}</div>` : ''}
       <div style="padding:0 12px 8px 12px">${miniViz}</div>
       ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo. Clica "Criar" para tentar novamente.</div>` : ''}
       ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
@@ -4724,198 +4761,18 @@ function closeStoryModal() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// DASHBOARD TESTE — bloco 100% aditivo. Não altera nenhuma função de produção
-// acima. Usa /api/generate-recommendations-v2-teste (endpoint isolado) para
-// comparar a qualidade do prompt com ACWR + táper de prova.
-// ═══════════════════════════════════════════════════════════════════════════
-
-async function analyzeAndRecommendTeste() {
-  const ftp = getActiveFtp();
-  if (!ftp) { showAlert('⚠️ Introduz o teu FTP antes de gerar.'); return; }
-
-  const btn      = document.getElementById('btn-analyze-teste');
-  const duration = parseInt(document.getElementById('duration-select-teste')?.value || document.getElementById('duration-select').value);
-  const raceDate = document.getElementById('race-date-teste')?.value || null;
-  if (raceDate) localStorage.setItem('teste_raceDate', raceDate);
-
-  btn.disabled = true;
-  btn.textContent = '⟳ A sincronizar...';
-
-  try {
-    await fetchIntervalsData();
-  } catch (e) {
-    console.warn('[teste] Auto-sync falhou, continuando com dados em cache:', e.message);
-  }
-
-  const container = document.getElementById('teste-result-container');
-  if (container) container.innerHTML = `<div class="empty-state"><div class="empty-icon">🧪</div><p>A calcular tipo recomendado e a gerar treino...</p></div>`;
-
-  try {
-    btn.textContent = '⏳ A gerar...';
-    const tipoRecomendado = await calcularTipoRecomendadoV2(); // mesma lógica de rotação da produção — só o prompt difere
-
-    const res = await fetch(`${API_BASE}/generate-recommendations-v2-teste`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        athleteData:    { ...(appState.athleteData||{}), ftp },
-        recentWorkouts: getWorkoutsWithCorrections(),
-        duration,
-        model:         selectedModel,
-        provider:      selectedProvider,
-        wellnessData:  (document.getElementById('chk-sono')?.checked ? appState.wellnessData : null) || null,
-        tipoUnico:     tipoRecomendado,
-        focoCadencia:  localStorage.getItem('focoCadencia') || null,
-        raceDate,
-        // Histórico ~30d trimado, só para os cálculos de ACWR real / Monotonia / TID (Section 11)
-        workoutHistory: (appState.workouts || []).map(w => ({
-          date: w.start_date_local,
-          tss:  w.icu_training_load || 0,
-          zones: w.icu_zone_times || null
-        }))
-      })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Erro ao gerar treino (status ${res.status})`);
-
-    appState.recommendationTeste = { ...data.recommendation, id: 1, isRecomendado: true };
-    updateTesteUI(data.recommendation, data.acwr, data.taper, data.monotony, data.tid);
-  } catch (err) {
-    console.error('analyzeAndRecommendTeste:', err);
-    showAlert('Erro (teste): ' + err.message);
-    const container = document.getElementById('teste-result-container');
-    if (container) container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '🧪 Gerar recomendação (teste)';
-  }
-}
-
-function updateTesteUI(rec, acwr, taper, monotony, tid) {
-  const container = document.getElementById('teste-result-container');
-  if (!container) return;
-
-  const icons = {
-    recovery:'🔄', endurance:'📊', tempo:'🎵',
-    sweetspot:'🎯', threshold:'💪', overunder:'🔀',
-    vo2max:'⚡', anaerobic:'🚀', sprint:'💥'
-  };
-
-  const corBanda = b => b === 'RISCO ELEVADO' ? '#ef4444' : (b === 'atenção' || b === 'destreino') ? '#f59e0b' : '#4ade80';
-
-  const acwrBadge = (acwr && Number.isFinite(acwr.valor) && acwr.banda)
-    ? `<span class="fallback-badge" style="background:${corBanda(acwr.banda)}26;color:${corBanda(acwr.banda)};border-color:currentColor" title="Método: ${acwr.metodo}">ACWR ${acwr.valor} · ${acwr.banda}</span>`
-    : '';
-  const taperBadge = (taper && taper.fase)
-    ? `<span class="fallback-badge" style="background:rgba(59,130,246,0.15);color:#3b82f6;border-color:rgba(59,130,246,0.4)">🏁 ${taper.fase}</span>`
-    : '';
-  const monotonyBadge = (monotony && Number.isFinite(monotony.monotonia) && monotony.banda)
-    ? `<span class="fallback-badge" style="background:${corBanda(monotony.banda)}26;color:${corBanda(monotony.banda)};border-color:currentColor">Monotonia ${monotony.monotonia} · ${monotony.banda}</span>`
-    : '';
-  const tidValido = tid && Number.isFinite(tid.pctBaixa) && Number.isFinite(tid.pctMod) && Number.isFinite(tid.pctAlta);
-  const tidBadge = tidValido
-    ? `<span class="fallback-badge" style="background:${tid.pctMod > 25 ? 'rgba(245,158,11,0.15)' : 'rgba(148,163,184,0.15)'};color:${tid.pctMod > 25 ? '#f59e0b' : 'var(--muted)'};border-color:currentColor" title="Últimos ${tid.janelaDias}d">TID ${tid.pctBaixa}/${tid.pctMod}/${tid.pctAlta}%</span>`
-    : '';
-
-  const fallbackNote = rec.isFallback ? `<span class="fallback-badge">⚠️ fallback</span>` : '';
-  const miniViz = buildIntervalBars(rec, 26);
-  const badgesRow = [acwrBadge, taperBadge, monotonyBadge, tidBadge, fallbackNote].filter(Boolean).join('');
-
-  container.innerHTML = `
-    <div class="wk-card" id="wk-card-teste-1" style="max-width:520px">
-      <div class="wk-main">
-        <div>
-          <div class="wk-title">${icons[rec.type]||'🚴'} ${rec.title}</div>
-          <div class="wk-pct">${rec.intensity}% FTP · ${rec.power}W</div>
-        </div>
-        <div class="wk-right">
-          <div class="wk-meta-row">
-            <div class="wk-tss">${rec.tss} TSS</div>
-            <div class="wk-dur">${rec.duration}min</div>
-          </div>
-          <div class="wk-btns">
-            <button class="wk-btn-zwo" onclick="downloadZWOTeste()">📥 .zwo</button>
-            <button class="wk-btn-zwo" id="btn-upload-teste-1" onclick="uploadToMyWhooshTeste()">📤 MW</button>
-            <button class="wk-btn-detail" id="wk-detail-btn-teste-1" onclick="toggleWkDetailTeste()">▼ Detalhes</button>
-          </div>
-        </div>
-      </div>
-      ${badgesRow ? `<div class="wk-teste-badges-row" style="padding:0 12px">${badgesRow}</div>` : ''}
-      <div style="padding:0 12px 8px 12px">${miniViz}</div>
-      ${rec.isFallback ? `<div style="font-size:11px;font-weight:600;color:#ef4444;background:rgba(239,68,68,0.06);border-top:1px solid rgba(239,68,68,0.2);padding:6px 12px;letter-spacing:0.3px">⚠️ Treino gerado localmente (fallback) — a IA não conseguiu gerar este tipo.</div>` : ''}
-      ${rec.contexto_hoje ? `<div style="font-size:13px;color:var(--muted);padding:6px 12px 0 12px;line-height:1.5;border-top:0.5px solid var(--border)">📍 ${rec.contexto_hoje}</div>` : ''}
-      ${rec.motivacao ? `<div style="font-size:13px;color:var(--orange);font-style:italic;padding:4px 12px 8px 12px;line-height:1.5">💬 ${rec.motivacao}</div>` : ''}
-      <div class="wk-detail" id="wk-detail-teste-1">
-        <div class="wk-struct">${rec.description}</div>
-        ${rec.explicacao_blocos ? `
-          <div class="wk-logic-lbl">💡 Lógica dos intervalos</div>
-          <div class="wk-logic">${rec.explicacao_blocos}</div>` : ''}
-      </div>
-    </div>`;
-}
-
-function toggleWkDetailTeste() {
-  const detail = document.getElementById('wk-detail-teste-1');
-  const btn    = document.getElementById('wk-detail-btn-teste-1');
-  if (!detail || !btn) return;
-  const isOpen = detail.classList.contains('open');
-  detail.classList.toggle('open', !isOpen);
-  btn.classList.toggle('open', !isOpen);
-  btn.textContent = isOpen ? '▼ Detalhes' : '▲ Fechar';
-}
-
-function downloadZWOTeste() {
-  const workout = appState.recommendationTeste;
-  if (!workout || !workout.zwoContent) { showAlert('Ficheiro ZWO não disponível — gera novamente.'); return; }
-  const blob = new Blob([workout.zwoContent], { type: 'application/xml' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = `TESTE_${todayPrefix()}_${workout.title.replace(/\s+/g,'-')}-${workout.duration}min-${workout.power}W.zwo`;
-  document.body.appendChild(a);
-  a.click();
-  URL.revokeObjectURL(url);
-  a.remove();
-  showAlert('✅ Ficheiro .zwo (teste) descarregado!', 'success');
-}
-
-// Reutiliza o endpoint /api/mywhoosh.js existente sem qualquer alteração —
-// só faz upload do treino gerado pelo prompt de teste, igual ao fluxo de produção.
-async function uploadToMyWhooshTeste() {
-  const workout = appState.recommendationTeste;
-  if (!workout) { showAlert('Treino não encontrado'); return; }
-  if (!workout.rawIntervals) { showAlert('Dados do treino incompletos — gera novamente.'); return; }
-
-  const btn = document.getElementById('btn-upload-teste-1');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
-
-  try {
-    const res  = await fetch(`${API_BASE}/mywhoosh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: CONFIG.uploadSecret, action: 'upload', workout, ftp: getActiveFtp()||200 })
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error || 'Erro desconhecido');
-    if (btn) { btn.textContent = '✅'; }
-    showAlert(`✅ "${workout.title}" (teste) enviado para o MyWhoosh!`, 'success');
-  } catch(err) {
-    if (btn) { btn.disabled = false; btn.textContent = '📤 MW'; }
-    showAlert('❌ Erro ao enviar para MyWhoosh: ' + err.message, 'error');
-  }
-}
 
 // Pré-preencher o campo de data de prova a partir do que ficou guardado
 document.addEventListener('DOMContentLoaded', () => {
-  const raceInput = document.getElementById('race-date-teste');
-  const saved = localStorage.getItem('teste_raceDate');
+  const raceInput = document.getElementById('race-date');
+  const saved = localStorage.getItem('raceDate');
   if (raceInput && saved) raceInput.value = saved;
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// "PERCURSOS IGUAIS" — bloco aditivo na Dashboard Teste. Usa o modo
-// 'find-similar-routes' de /api/intervals-data (sem consumir função nova).
-// Recria a tabela "Últimos Treinos" com uma coluna extra (🔁) por linha.
+// "PERCURSOS IGUAIS" / "VOLTAS" / "POTÊNCIA & PRs" — usam os modos
+// 'find-similar-routes', 'detect-laps' e 'power-curve' de /api/intervals-data
+// (sem consumir função serverless nova). Ícones na tabela "Últimos Treinos".
 // ═══════════════════════════════════════════════════════════════════════════
 
 function isOutdoorRideOuRun(w) {
@@ -4923,42 +4780,6 @@ function isOutdoorRideOuRun(w) {
   return (t.includes('ride') || t.includes('run')) && !t.includes('virtual');
 }
 
-function updateHistoryUITeste() {
-  const tbody = document.getElementById('history-tbody-teste');
-  if (!tbody) return;
-  const list = appState.workouts || [];
-  if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
-    return;
-  }
-  const corrections = appState.hrCorrections || {};
-  tbody.innerHTML = list.slice(0, 10).map(w => {
-    const corr    = corrections[w.id] || {};
-    const avgHr   = corr.avgHr ?? w.average_heartrate;
-    const maxHr   = corr.maxHr ?? w.max_heartrate;
-    const hasCorr = !!(corr.avgHr || corr.maxHr);
-    const rowBg   = hasCorr ? 'background:rgba(245,158,11,0.06);' : '';
-    const outdoor = isOutdoorRideOuRun(w);
-    const icone   = outdoor
-      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verificarPercursoIgualLinha('${w.id}', this)" title="Verificar percursos iguais">🔁</button>`
-      : `<span style="color:var(--text-3)">—</span>`;
-    const iconeVoltas = outdoor
-      ? `<button class="wk-btn-zwo" style="padding:4px 9px;font-size:13px" onclick="verVoltasLinha('${w.id}', this)" title="Ver voltas desta saída">🏁</button>`
-      : `<span style="color:var(--text-3)">—</span>`;
-    return `<tr id="rota-row-${w.id}" style="${rowBg}">
-      <td>${formatDate(w.start_date_local)}</td>
-      <td>${w.name || 'Treino'}</td>
-      <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
-      <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
-      <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
-      <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
-      <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
-      <td>${hrEditCell(w.id, 'maxHr', maxHr, !!corr.maxHr)}</td>
-      <td style="text-align:center">${icone}</td>
-      <td style="text-align:center">${iconeVoltas}</td>
-    </tr>`;
-  }).join('');
-}
 
 async function verVoltasLinha(activityId, btn) {
   const container = document.getElementById('rota-result-container');
@@ -4993,6 +4814,46 @@ async function verVoltasLinha(activityId, btn) {
                 ${Number.isFinite(v.velocidadeKmh) ? v.velocidadeKmh + 'km/h' : '—'}
               </div>
               ${Number.isFinite(v.velocidadeKmh) ? `<div style="width:80px;height:6px;background:var(--border2);border-radius:3px;overflow:hidden"><div style="width:${Math.round(v.velocidadeKmh/maxVel*100)}%;height:100%;background:var(--orange)"></div></div>` : ''}
+            </div>
+          `).join('')}
+        </div>`;
+    }
+    container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${err.message}</p></div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalTxt;
+  }
+}
+
+async function verPotenciaLinha(activityId, btn) {
+  const container = document.getElementById('rota-result-container');
+  const originalTxt = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳';
+  container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚡</div><p>A calcular curva de potência...</p></div>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/intervals-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ athleteId: CONFIG.athleteId, action: 'power-curve', activityId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao calcular curva de potência');
+
+    if (!data.linhas.length) {
+      container.innerHTML = `<div class="empty-state"><div class="empty-icon">⚡</div><p>Sem dados de potência suficientes nesta saída.</p></div>`;
+    } else {
+      container.innerHTML = `
+        <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Indicadores de Potência${data.temRecorde ? '' : ' <span style="color:var(--text-3)">(sem comparação de recorde disponível)</span>'}:</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px">
+          ${data.linhas.map(l => `
+            <div style="background:var(--paper2);border:1px solid ${l.isPR ? '#f59e0b' : 'var(--border2)'};border-radius:10px;padding:8px 10px;text-align:center">
+              ${l.isPR ? '<div style="font-size:10px;color:#f59e0b;font-weight:700;letter-spacing:0.5px">🏅 PR</div>' : ''}
+              <div style="font-size:11px;color:var(--muted)">${l.label}</div>
+              <div style="font-size:16px;font-weight:700;font-family:'JetBrains Mono',monospace">${l.watts}W</div>
             </div>
           `).join('')}
         </div>`;

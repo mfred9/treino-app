@@ -76,8 +76,177 @@ export const TIPO_GUIA = {
   },
 };
 
-export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null, focoCadencia = null) {
+// Intervals.icu). Fallback: aproximação ATL/CTL quando não há histórico
+// suficiente. Bandas de risco segundo o modelo de Gabbett.
+function bandaACWR(acwr) {
+  if (acwr < 0.8)       return { banda: 'destreino',    nota: 'carga abaixo do habitual — janela para aumentar estímulo' };
+  if (acwr <= 1.3)      return { banda: 'zona segura',  nota: 'carga aguda proporcional à crónica' };
+  if (acwr <= 1.5)      return { banda: 'atenção',      nota: 'subida de carga a aproximar-se do limite — moderar intensidade' };
+  return                       { banda: 'RISCO ELEVADO', nota: 'carga aguda muito acima da crónica — risco de lesão/overreaching, reduzir volume e intensidade hoje' };
+}
+
+// Série de {dataISO, tss} a partir do histórico bruto (workoutHistory), 1 valor por dia (soma se houver 2 treinos no mesmo dia)
+function dailyTssSeries(workoutHistory) {
+  const map = {};
+  (workoutHistory || []).forEach(w => {
+    if (!w.date) return;
+    const dia = w.date.slice(0, 10);
+    map[dia] = (map[dia] || 0) + (w.tss || 0);
+  });
+  return map;
+}
+
+function computeACWR(athleteData, workoutHistory) {
+  // Preferência: soma real 7d vs 28d (mais fiel ao Gabbett original) quando há histórico suficiente.
+  if (workoutHistory && workoutHistory.length) {
+    const map = dailyTssSeries(workoutHistory);
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    let acute = 0, chronic = 0, diasComDados = 0;
+    for (let i = 0; i < 28; i++) {
+      const d = new Date(hoje); d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const tss = map[key] || 0;
+      chronic += tss;
+      if (i < 7) acute += tss;
+      if (map[key] !== undefined) diasComDados++;
+    }
+    if (diasComDados >= 14) { // só usar o método real se houver histórico suficiente
+      const acuteAvg   = acute / 7;
+      const chronicAvg = chronic / 28;
+      if (chronicAvg > 0) {
+        const acwr = acuteAvg / chronicAvg;
+        return { valor: Math.round(acwr * 100) / 100, metodo: '7d/28d real', ...bandaACWR(acwr) };
+      }
+    }
+  }
+  // Fallback: aproximação por ATL/CTL (menos dados necessários)
+  const ctl = athleteData.ctl, atl = athleteData.atl;
+  if (!ctl || ctl <= 0 || !atl) return null;
+  const acwr = atl / ctl;
+  return { valor: Math.round(acwr * 100) / 100, metodo: 'ATL/CTL aprox.', ...bandaACWR(acwr) };
+}
+
+// ─── NOVO: Monotonia & Strain (Foster) ────────────────────────────────────────
+// Monotonia alta = semana "sempre igual", mesmo com TSB ok, aumenta risco de
+// lesão/doença. Precisa de TSS diário dos últimos 7 dias (0 nos dias de descanso).
+function computeMonotonyStrain(workoutHistory) {
+  if (!workoutHistory || !workoutHistory.length) return null;
+  const map = dailyTssSeries(workoutHistory);
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const valores = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(hoje); d.setDate(d.getDate() - i);
+    valores.push(map[d.toISOString().slice(0, 10)] || 0);
+  }
+  const n     = valores.length;
+  const media = valores.reduce((a,b) => a+b, 0) / n;
+  if (media === 0) return null; // semana sem dados/sem treinos, não avaliar
+  const variancia = valores.reduce((s,v) => s + Math.pow(v - media, 2), 0) / n;
+  const dp = Math.sqrt(variancia);
+  const monotonia = dp > 0 ? media / dp : media; // dp=0 → carga idêntica todos os dias → monotonia "máxima"
+  const strain = media * n * monotonia;
+  let banda, nota;
+  if (monotonia < 1.5)      { banda = 'saudável';      nota = 'boa variação de carga ao longo da semana'; }
+  else if (monotonia <= 2.0){ banda = 'atenção';        nota = 'semana pouco variada — considerar mais contraste entre dias fáceis e difíceis'; }
+  else                       { banda = 'RISCO ELEVADO'; nota = 'carga demasiado uniforme — risco aumentado de lesão/doença mesmo que a fadiga pareça controlada; introduzir claramente um dia fácil ou um dia difícil'; }
+  return { monotonia: Math.round(monotonia*100)/100, strain: Math.round(strain), banda, nota };
+}
+
+// ─── NOVO: TID / Polarização (Seiler) ─────────────────────────────────────────
+// Usa icu_zone_times (segundos por zona, já devolvidos pelo Intervals.icu) dos
+// últimos 14 dias. Mapeamento aproximado para o modelo de 3 zonas de Seiler:
+// baixa = z1+z2, moderada ("zona cinzenta") = z3+z4, alta = z5+z6+z7.
+function computeTID(workoutHistory, janelaDias = 14) {
+  if (!workoutHistory || !workoutHistory.length) return null;
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const corte = new Date(hoje); corte.setDate(corte.getDate() - janelaDias);
+  let baixa = 0, moderada = 0, alta = 0, total = 0;
+  workoutHistory.forEach(w => {
+    if (!w.date || !Array.isArray(w.zones) || !w.zones.length) return;
+    const d = new Date(w.date.slice(0,10));
+    if (d < corte) return;
+    w.zones.forEach((seg, i) => {
+      seg = seg || 0;
+      if (i <= 1) baixa += seg;
+      else if (i <= 3) moderada += seg;
+      else alta += seg;
+      total += seg;
+    });
+  });
+  if (total < 3600) return null; // menos de 1h de dados na janela, não vale a pena avaliar
+  const pctBaixa = Math.round((baixa/total)*100);
+  const pctMod   = Math.round((moderada/total)*100);
+  const pctAlta  = 100 - pctBaixa - pctMod;
+  let nota = null;
+  if (pctMod > 25) nota = `${pctMod}% do tempo em zona moderada ("zona cinzenta") nas últimas ${janelaDias}d — nem fácil o suficiente para recuperar bem, nem intenso o suficiente para estímulo forte. Considera hoje um treino claramente polarizado (Recovery/Endurance puro, ou Threshold/VO2max/Anaerobic bem definido), evitando Tempo/Sweet Spot ambíguo, salvo se TSB/ACWR desaconselharem intensidade.`;
+  return { pctBaixa, pctMod, pctAlta, janelaDias, nota };
+}
+
+// ─── NOVO: contexto de táper para prova ───────────────────────────────────────
+function computeTaperInfo(raceDate) {
+  if (!raceDate) return null;
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const prova = new Date(raceDate); prova.setHours(0,0,0,0);
+  const dias = Math.round((prova - hoje) / 86400000);
+  if (dias < 0 || dias > 21) return null; // fora da janela de táper relevante
+
+  let fase, instrucao;
+  if (dias === 0) {
+    fase = 'DIA DA PROVA';
+    instrucao = 'É o dia da prova. NÃO sugerir treino de esforço — apenas um aquecimento muito leve e curto (10-15min, z1-z2, 2-3 activações curtas a z5/z7 de 20-30seg) se for pedido algo.';
+  } else if (dias <= 3) {
+    fase = `TÁPER FINAL (${dias}d para a prova)`;
+    instrucao = 'Volume muito reduzido (30-45min). Sem fadiga residual — apenas "openers": 2-4 activações curtas de alta intensidade (20-40seg a z7/z8) com recuperação completa entre elas. Nunca gerar Recovery puro nem nada que deixe as pernas pesadas.';
+  } else if (dias <= 7) {
+    fase = `TÁPER (${dias}d para a prova)`;
+    instrucao = 'Reduzir volume ~40-50% face ao habitual, manter 1-2 toques curtos de intensidade (z5-z7, blocos curtos) para preservar sensação de velocidade, sem acumular fadiga.';
+  } else {
+    fase = `PRÉ-TÁPER (${dias}d para a prova)`;
+    instrucao = 'Reduzir volume ~20-30% face ao habitual. Pode manter qualidade normal, mas evitar sessões muito longas ou com TSS muito elevado.';
+  }
+  return { dias, fase, instrucao };
+}
+
+
+// ─── NOVO: faixa-alvo de TSS, calculada aqui (não pela IA) ────────────────────
+// Baseline = TSS do treino de fallback determinístico para este tipo/duração
+// (a mesma estrutura de referência já usada quando a IA falha a gerar). As
+// bandas de ACWR/Monotonia aplicam um factor a essa baseline, dando à IA uma
+// MARGEM dentro da qual continua a decidir livremente a estrutura — não um
+// valor fixo. Se a IA sair fora da margem, tratamos como falha de geração e
+// usamos o fallback, tal como já fazemos para outras falhas de validação.
+export function computeAlvoTSS(tipo, duration, ftp, acwr, monotony) {
+  // getFallbackTreino tem variação aleatória nos blocos (para não ser sempre
+  // igual) — para a baseline ser uma referência ESTÁVEL (não uma lotaria a
+  // cada pedido), usamos a média de várias amostras em vez de uma só.
+  const amostras = Array.from({ length: 12 }, () => calcTSS(buildIntervals(getFallbackTreino(tipo, duration), ftp)));
+  const baseline = Math.round(amostras.reduce((a, b) => a + b, 0) / amostras.length);
+
+  let fMin = 0.90, fMax = 1.10; // variação criativa normal, sem sinal de risco/margem
+
+  if (acwr?.banda === 'RISCO ELEVADO')   { fMin = 0.70; fMax = 0.80; }
+  else if (acwr?.banda === 'atenção')    { fMin = 0.85; fMax = 0.90; }
+  else if (acwr?.banda === 'destreino')  { fMin = 1.10; fMax = 1.15; }
+
+  // Monotonia em risco tem prioridade sobre um eventual sinal de "margem" do
+  // ACWR — nunca aumentar carga se a semana já está demasiado uniforme.
+  if (monotony?.banda === 'RISCO ELEVADO') { fMax = Math.min(fMax, 0.90); fMin = Math.min(fMin, 0.75); }
+  else if (monotony?.banda === 'atenção')  { fMax = Math.min(fMax, 0.97); }
+
+  return {
+    baseline,
+    tssMin: Math.round(baseline * fMin),
+    tssMax: Math.round(baseline * fMax)
+  };
+}
+
+export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration, wellnessData = null, focoCadencia = null, raceDate = null, workoutHistory = null) {
   const tsb = Math.round((athleteData.ctl || 0) - (athleteData.atl || 0));
+  const acwr     = computeACWR(athleteData, workoutHistory);
+  const taper    = computeTaperInfo(raceDate);
+  const monotony = computeMonotonyStrain(workoutHistory);
+  const tid      = computeTID(workoutHistory);
+
   const workoutsText = recentWorkouts.slice(0, 5).map(w => {
     const mins = Math.round((w.moving_time || 0) / 60);
     const tss  = Math.round(w.icu_training_load || 0);
@@ -104,10 +273,36 @@ export function buildPromptTreinos(tipos, athleteData, recentWorkouts, duration,
     ? `\n\nFOCO OBRIGATÓRIO EM CADÊNCIA ALTA (ROTAÇÃO): este treino tem de ser desenhado à volta de trabalho de rotação/cadência alta. Usa "cadencia" entre 95-110rpm em TODOS (ou quase todos) os blocos do segmento_principal que estejam em zona ≥ z2_endurance — não só 1-2 blocos como é habitual. Explica isso claramente em "explicacao_blocos" e "contexto_hoje".`
     : '';
 
-  return `És um treinador de ciclismo XCO. Gera exactamente ${tipos.length} treinos personalizados.
+  const acwrLinha = acwr ? ` | ACWR ${acwr.valor} (${acwr.banda})` : '';
+  const acwrNota  = acwr
+    ? (acwr.banda === 'RISCO ELEVADO'
+        ? `\n\nSINAL DE RISCO — ACWR ${acwr.valor} (RISCO ELEVADO): ${acwr.nota}. OBRIGATÓRIO: reduz o TSS-alvo em pelo menos 20-30% face ao habitual para este tipo, e considera despromover para um tipo mais suave (ex.: Sweet Spot→Endurance, Threshold→Tempo). Isto tem prioridade sobre o TSB isolado.`
+      : acwr.banda === 'atenção'
+        ? `\n\nSINAL DE ATENÇÃO — ACWR ${acwr.valor} (atenção): ${acwr.nota}. OBRIGATÓRIO: reduz o TSS-alvo em 10-15% face ao habitual para este tipo (menos duração ou menos picos de intensidade), mesmo que o TSB pareça bom.`
+      : acwr.banda === 'destreino'
+        ? `\n\nSINAL DE MARGEM — ACWR ${acwr.valor} (destreino): ${acwr.nota}. Isto é uma OPORTUNIDADE, não um risco: se o TSB e o wellness também permitirem, podes AUMENTAR o TSS-alvo em 10-15% face ao habitual para este tipo (mais duração, um pico extra, ou intensidade ligeiramente mais alta) em vez de gerares um treino "standard". Não ignores este sinal — usa-o para justificar um treino um pouco mais exigente do que farias sem ele.`
+      : '') // zona segura — sem ajuste especial
+    : '';
 
-ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO)' : tsb > 10 ? ' (RECUPERADO)' : ''}${athleteData.contextoCompeticao || ''}
-TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}${cadenciaNota}
+  const taperLinha = taper ? ` | PROVA em ${taper.dias}d (${taper.fase})` : '';
+  const taperNota  = taper ? `\n\nCONTEXTO DE PROVA — ${taper.fase}: ${taper.instrucao}` : '';
+
+  const monotonyLinha = monotony ? ` | Monotonia ${monotony.monotonia} (${monotony.banda})` : '';
+  const monotonyNota  = monotony && monotony.banda !== 'saudável'
+    ? `\n\nMONOTONIA DA SEMANA — ${monotony.banda}: ${monotony.nota}. OBRIGATÓRIO: ${monotony.banda === 'RISCO ELEVADO' ? 'este treino tem de contrastar claramente com os últimos dias — se os últimos treinos foram moderados/duros, faz hoje algo nitidamente mais fácil (reduz TSS-alvo ~20%); se foram todos fáceis, um estímulo mais definido' : 'introduz mais contraste face aos últimos dias (reduz ou aumenta o TSS-alvo em ~10% conforme o padrão recente)'}.`
+    : '';
+
+  const tidLinha = tid ? ` | TID(${tid.janelaDias}d) baixa ${tid.pctBaixa}% / moderada ${tid.pctMod}% / alta ${tid.pctAlta}%` : '';
+  const tidNota  = tid && tid.nota ? `\n\nPOLARIZAÇÃO (TID) — ${tid.nota}` : '';
+
+  // Faixa-alvo de TSS — calculada por nós (não pela IA), ver computeAlvoTSS acima.
+  const alvo = computeAlvoTSS(tipos[0], duration, athleteData.ftp, acwr, monotony);
+  const alvoLinha = `\n\nTSS-ALVO: entre ${alvo.tssMin} e ${alvo.tssMax} (referência habitual para "${tipos[0]}" a ${duration}min: ~${alvo.baseline} TSS). Desenha o segmento_principal livremente, mas o TSS final do treino TEM de cair dentro desta faixa — usa a duração/intensidade dos blocos para lá chegar.`;
+
+  const textoPrompt = `És um treinador de ciclismo XCO. Gera exactamente ${tipos.length} treinos personalizados.
+
+ATLETA: FTP ${athleteData.ftp}W${wpkg} | CTL ${Math.round(athleteData.ctl||0)} | ATL ${Math.round(athleteData.atl||0)} | TSB ${tsb}${tsb < -10 ? ' (FATIGADO)' : tsb > 10 ? ' (RECUPERADO)' : ''}${acwrLinha}${taperLinha}${monotonyLinha}${tidLinha}
+TREINOS RECENTES:\n${workoutsText}${formatWellnessForPrompt(wellnessData)}${cadenciaNota}${acwrNota}${taperNota}${monotonyNota}${tidNota}${alvoLinha}
 
 DURAÇÃO: ${duration}min por treino
 ${tiposInfo}
@@ -119,6 +314,8 @@ REGRAS CRÍTICAS:
 4. Varia: duração dos esforços, duração dos descansos, zonas entre blocos. Cada treino deve ter uma "assinatura" visual própria.
 5. Aquecimento e arrefecimento como arrays de degraus [{duracao, zona}]
 6. PROGRESSÃO CRESCENTE (obrigatório para Threshold, Sweet Spot, VO2 Max, Anaerobic, Sprint): os esforços mais intensos e longos ficam sempre na segunda metade do treino. O atleta deve sentir que o treino "cresce" — nunca começa no máximo. Para Recovery, Endurance, Tempo e Over-Under, mantém a lógica própria de cada tipo.
+7. "contexto_hoje" TEM de referir explicitamente, sempre que existam, o TSB, o ACWR, a monotonia/TID e o contexto de prova/táper — não apenas um deles. Se houver qualquer sinal de risco (ACWR alto, monotonia elevada, excesso de zona cinzenta) ou táper activo, isso tem prioridade sobre a intensidade normal do tipo pedido, mesmo que a sacrifique.
+8. OBRIGATÓRIO — RESPEITAR O TSS-ALVO indicado acima (entre ${alvo.tssMin} e ${alvo.tssMax}). Tens liberdade total para escolher a estrutura, as zonas e a progressão — mas o TSS final tem de cair dentro desta faixa. Não é suficiente mencionar o ACWR/Monotonia na explicação se o TSS final ficar fora da faixa.
 
 EXEMPLOS DE SEGMENTO_PRINCIPAL por tipo (usa como inspiração, NÃO copies exactamente — gera variações criativas):
 
@@ -147,7 +344,7 @@ RESPONDE APENAS JSON:
       ],
       "arrefecimento": [{"duracao": 5, "zona": "z1_recovery"}],
       "duracao_total": ${duration},
-      "contexto_hoje": "Frase curta (1-2 linhas) a explicar porquê este treino faz sentido HOJE para este atleta, com base no TSB/CTL/ATL e treinos recentes.",
+      "contexto_hoje": "Frase curta (2-3 linhas) a explicar porquê este treino faz sentido HOJE — refere TSB, ACWR (se existir sinal) e táper/prova (se aplicável).",
       "motivacao": "Frase motivacional curta e personalizada. Directa, sem clichés. Ex: Hoje o teu corpo está pronto — vai buscar esse limiar.",
       "explicacao_blocos": "Motivo da estrutura escolhida."
     }
@@ -159,18 +356,31 @@ NOTAS:
 - duração fraccionária: 0.17=10s, 0.33=20s, 0.5=30s — para picos curtos intensos.
 - "zonaInicial"+"zonaFinal": RAMPA gradual. Máximo 1-2 por treino, blocos de 4-8min.
 - Zonas válidas: z1_recovery, z2_endurance, z3_tempo, z4_sweetspot, z5_threshold, z7_vo2max, z8_anaerobic, z9_sprint`;
+
+  return { texto: textoPrompt, alvo };
 }
 
-
-async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia) {
+async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia, raceDate, workoutHistory) {
+  const ftp = athleteData.ftp;
   try {
-    const prompt  = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia);
+    const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
     const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
     const raw     = treinos.find(w => w.tipo === tipo);
     const norm    = raw ? normalizeWorkout(raw) : null;
     const found   = norm && validateWorkout(norm) ? norm : null;
-    if (found) return sanitize(found, duration);
+
+    if (found) {
+      // Margem de tolerância de 8% para além da faixa-alvo — a quantização em
+      // blocos/minutos nunca vai acertar ao TSS exacto, só precisa de estar perto.
+      const tssReal = calcTSS(buildIntervals(found, ftp));
+      const folga   = (alvo.tssMax - alvo.tssMin) * 0.08 + alvo.tssMax * 0.08;
+      if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
+        return sanitize(found, duration);
+      }
+      console.log(`[v2] TSS fora da faixa-alvo para ${tipo}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a usar fallback`);
+    }
+
     console.log(`[v2] Fallback para ${tipo}`);
     const w = sanitize(getFallbackTreino(tipo, duration), duration);
     w.isFallback = true;
@@ -190,12 +400,12 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null, tipoUnico = null, modo = null, tipos = [], focoCadencia = null, tipoRegistar = null } = req.body || {};
+  const { athleteData, recentWorkouts = [], duration = 60, model = 'gemini-2.5-flash', provider = 'google', wellnessData = null, tipoUnico = null, modo = null, tipos = [], focoCadencia = null, tipoRegistar = null, raceDate = null, workoutHistory = null } = req.body || {};
 
   // ── MODO ping: apenas para confirmar qual versão do código está a correr,
   //    sem precisar de FTP, Redis ou IA nenhuma. ──────────────────────────────
   if (modo === 'ping') {
-    return res.status(200).json({ ok: true, versaoApi: 'v133-rotacao-tipos', temLogTipo: true });
+    return res.status(200).json({ ok: true, versaoApi: 'v152-acwr-tss-alvo-taper', temLogTipo: true });
   }
 
   // ── MODO log-tipo: regista no Redis que um treino de um dado tipo foi
@@ -254,11 +464,16 @@ export default async function handler(req, res) {
 
   // ── MODO SINGLE: gera apenas 1 tipo via IA (botão "Criar" ou treino recomendado) ──
   if (tipoUnico) {
-    const resultado = await gerarTipoUnico(tipoUnico, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia);
+    const resultado = await gerarTipoUnico(tipoUnico, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia, raceDate, workoutHistory);
     const intervals = buildIntervals(resultado, ftp);
     const rec       = toFrontend(resultado, intervals, ftp, 0, '');
     if (resultado.isFallback) rec.isFallback = true;
-    return res.status(200).json({ recommendation: rec });
+
+    const acwr     = computeACWR(athleteData, workoutHistory);
+    const taper    = computeTaperInfo(raceDate);
+    const monotony = computeMonotonyStrain(workoutHistory);
+    const tid      = computeTID(workoutHistory);
+    return res.status(200).json({ recommendation: rec, acwr, taper, monotony, tid });
   }
 
   return res.status(400).json({ error: 'Modo não reconhecido. Usa modo=drafts ou tipoUnico.' });
