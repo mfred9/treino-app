@@ -1,9 +1,17 @@
 {
   "version": 2,
   "functions": {
-    "api/receitas.js": { "maxDuration": 60 }
+    "api/receitas.js": {
+      "maxDuration": 60
+    },
+    "api/regibox.js": {
+      "maxDuration": 30
+    }
   },
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

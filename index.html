@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Treino App">
-<title>Treino App v154 - Dashboard Inteligente</title>
+<title>Treino App v155 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -940,7 +940,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v154</div>
+      <div class="header-title">TREINO <em>APP</em> v155</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1521,6 +1521,29 @@ footer {
         <div id="peso-empty" style="display:none;text-align:center;padding:24px;color:var(--muted);font-size:13px">Sem dados de peso nos últimos 30 dias.</div>
       </div>
 
+
+    <!-- ══ CROSSFIT (Regibox) — só leitura ══ -->
+    <div class="feat-section" id="crossfit-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+        <div class="feat-section-title" style="margin:0">🏋️ CrossFit — Regibox</div>
+        <button class="btn-refresh" id="btn-cf-marcacoes" onclick="crossfitLoadMarcacoes()">🔄 Marcações</button>
+      </div>
+
+      <div id="cf-marcacoes" style="margin-bottom:18px">
+        <div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">Clica em "Marcações" para ver as tuas próximas aulas</div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn-refresh" onclick="crossfitShiftDay(-1)" title="Dia anterior">‹</button>
+        <input type="date" id="cf-wod-date" style="background:var(--paper3);border:0.5px solid var(--border);color:var(--ink);border-radius:8px;padding:7px 10px;font-family:inherit;font-size:13px">
+        <button class="btn-refresh" onclick="crossfitShiftDay(1)" title="Dia seguinte">›</button>
+        <button class="btn-refresh" id="btn-cf-wod" onclick="crossfitLoadWod()">🏋️ Ver WOD</button>
+      </div>
+      <div id="cf-wod-result">
+        <div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">Escolhe o dia e clica em "Ver WOD"</div>
+      </div>
+    </div>
+
   </div> <!-- /tab-features -->
 
   <!-- ══ TAB: TREINOS (laboratório experimental — isolado das Recomendações) ══ -->
@@ -1894,12 +1917,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v154 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v155 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v154"></script>
+<script src="app.js?v155"></script>
 </body>
 </html>

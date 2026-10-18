@@ -1092,6 +1092,7 @@ function renderPesoChart() {
 }
 
 function renderFeatures() {
+  crossfitInit();
   renderMetrics();
   renderWeeklyTable();
   renderVolumeChart();
@@ -4909,3 +4910,114 @@ async function verificarPercursoIgualLinha(activityId, btn) {
   }
 }
 
+// ═══════════════════════════════════════════════════════════
+// ── CROSSFIT (Regibox) — só leitura ─────────────────────────
+// Só consulta quando clicas nos botões (não faz pedidos automáticos).
+// ═══════════════════════════════════════════════════════════
+function cfEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function cfTodayLisbon() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+function crossfitInit() {
+  const inp = document.getElementById('cf-wod-date');
+  if (inp && !inp.value) inp.value = cfTodayLisbon();
+}
+
+function crossfitShiftDay(delta) {
+  const inp = document.getElementById('cf-wod-date');
+  if (!inp) return;
+  const d = new Date((inp.value || cfTodayLisbon()) + 'T12:00:00');
+  d.setDate(d.getDate() + delta);
+  inp.value = d.toISOString().slice(0, 10);
+  return crossfitLoadWod();
+}
+
+async function cfCall(payload) {
+  const res  = await fetch(`${API_BASE}/regibox`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: CONFIG.uploadSecret, ...payload })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) throw new Error(data.error || `Erro ${res.status}`);
+  return data;
+}
+
+function cfFormatStart(secs) {
+  if (secs === null || secs === undefined) return '';
+  if (secs <= 0) return 'a decorrer / já começou';
+  const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60);
+  if (d > 0) return `começa em ${d}d ${h}h`;
+  if (h > 0) return `começa em ${h}h ${m}min`;
+  return `começa em ${m}min`;
+}
+
+async function crossfitLoadMarcacoes() {
+  const btn = document.getElementById('btn-cf-marcacoes');
+  const box = document.getElementById('cf-marcacoes');
+  if (!btn || !box) return;
+  btn.disabled = true; btn.textContent = '⏳ A carregar...';
+  box.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">A consultar a Regibox...</div>';
+  try {
+    const data = await cfCall({ action: 'marcacoes' });
+    const list = data.marcacoes || [];
+    const credito = (data.creditos === null || data.creditos === undefined) ? '' :
+      `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-family:'JetBrains Mono',monospace">Créditos restantes este mês: <strong style="color:var(--ink)">${cfEsc(data.creditos)}</strong></div>`;
+    if (!list.length) {
+      box.innerHTML = credito + '<div style="color:var(--muted);font-size:13px;text-align:center;padding:14px 0">Sem aulas marcadas.</div>';
+      return;
+    }
+    box.innerHTML = credito + list.map(a => {
+      const lot  = a.inscritos !== null ? `${a.inscritos}${a.lotacao ? ' / ' + a.lotacao : ''} inscritos` : '';
+      const hora = a.inicio ? `${a.dia} ${a.mes} · ${a.inicio}${a.fim ? '–' + a.fim : ''}` : '';
+      return `<div class="metric-card" style="margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="font-weight:600;color:var(--ink)">${cfEsc(a.aula)}</div>
+          <div style="font-size:12px;color:var(--muted)">${cfEsc(a.local || '')}</div>
+        </div>
+        <div style="font-size:13px;color:var(--ink);margin-top:4px">${cfEsc(hora)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">${cfEsc([lot, cfFormatStart(a.comecaEmSegundos)].filter(Boolean).join(' · '))}</div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = `<div style="color:#fca5a5;font-size:13px;text-align:center;padding:14px 0">❌ ${cfEsc(err.message)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '🔄 Marcações';
+  }
+}
+
+async function crossfitLoadWod() {
+  const btn = document.getElementById('btn-cf-wod');
+  const out = document.getElementById('cf-wod-result');
+  const inp = document.getElementById('cf-wod-date');
+  if (!btn || !out || !inp) return;
+  if (!inp.value) inp.value = cfTodayLisbon();
+  btn.disabled = true; btn.textContent = '⏳ A carregar...';
+  out.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">A consultar a Regibox...</div>';
+  try {
+    const data = await cfCall({ action: 'wod', date: inp.value });
+    if (data.vazio || !(data.workouts || []).length) {
+      out.innerHTML = `<div style="color:var(--muted);font-size:13px;text-align:center;padding:14px 0">${cfEsc(data.mensagem || 'Sem workouts neste dia.')}</div>`;
+      return;
+    }
+    out.innerHTML = data.workouts.map(w => {
+      const chips = (w.tipoScore || []).map(t => `<span style="font-size:11px;border:0.5px solid var(--border);border-radius:6px;padding:2px 8px;color:var(--muted)">${cfEsc(t)}</span>`).join(' ');
+      const eq    = w.equipa ? `<span style="font-size:11px;color:var(--muted)">👥 ${cfEsc(w.equipa)}</span>` : '';
+      return `<div class="metric-card" style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="font-weight:600;color:var(--ink)">${cfEsc(w.grupo || w.titulo)}${w.subgrupo ? ' · <span style="font-weight:400;color:var(--muted)">' + cfEsc(w.subgrupo) + '</span>' : ''}</div>
+          <div style="display:flex;gap:6px;align-items:center">${eq} ${chips}</div>
+        </div>
+        <div style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--ink)">${cfEsc(w.descricao)}</div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    out.innerHTML = `<div style="color:#fca5a5;font-size:13px;text-align:center;padding:14px 0">❌ ${cfEsc(err.message)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '🏋️ Ver WOD';
+  }
+}
