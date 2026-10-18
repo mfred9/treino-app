@@ -51,15 +51,52 @@ function mergeCookies(jar, res) {
 }
 const cookieHeader = (jar) => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
 
+// Cabeçalhos de "navegação" parecidos com os do Chrome (para páginas HTML)
+const NAV_HEADERS = {
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Upgrade-Insecure-Requests': '1',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+  'Sec-Fetch-User': '?1'
+};
+
+// Pedido com cookies; segue redirecionamentos à mão (até 5) mantendo os cookies de cada passo.
 async function rfetch(url, jar, opts = {}) {
-  const headers = { 'User-Agent': UA, 'Accept-Language': 'pt-PT,pt;q=0.9', ...(opts.headers || {}) };
-  if (Object.keys(jar).length) headers.Cookie = cookieHeader(jar);
-  const res = await fetch(url, {
-    ...opts, headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS)
-  });
-  mergeCookies(jar, res);
-  const text = await res.text();
-  return { res, text };
+  let current = url, method = opts.method || 'GET', body = opts.body, hops = 0, res, text;
+  const baseHeaders = { 'User-Agent': UA, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8', ...(opts.headers || {}) };
+  for (;;) {
+    const headers = { ...baseHeaders };
+    if (Object.keys(jar).length) headers.Cookie = cookieHeader(jar);
+    res = await fetch(current, { method, body, headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    mergeCookies(jar, res);
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc && hops < 5) {
+      current = new URL(loc, current).toString();
+      if (res.status !== 307 && res.status !== 308) { method = 'GET'; body = undefined; delete baseHeaders['Content-Type']; }
+      hops++;
+      await res.text().catch(() => {});
+      continue;
+    }
+    text = await res.text();
+    break;
+  }
+  return { res, text, finalUrl: current, hops };
+}
+
+// Resumo curto de uma resposta, para mensagens de erro (só texto visível, sem cookies/cabeçalhos sensíveis)
+function describePage(res, text, finalUrl, hops) {
+  const raw = text || '';
+  const $ = cheerio.load(raw);
+  const titulo = clean($('title').first().text()).slice(0, 80);
+  $('script,style').remove();
+  const inicio = clean($('body').text() || raw.replace(/<[^>]*>/g, ' ')).slice(0, 160);
+  const server = res.headers.get('server') || '?';
+  const anti = /just a moment|cf-chl|challenge-platform|captcha|attention required|access denied|checking your browser/i.test(raw)
+    || /cloudflare/i.test(server) && !/verifica_acesso/.test(raw) && res.status >= 400;
+  return `HTTP ${res.status} · ${finalUrl.replace(BASE, '')} · ${raw.length} bytes · redirecionamentos: ${hops} · ${res.headers.get('content-type') || '?'} · servidor: ${server}`
+    + (titulo ? ` · título: "${titulo}"` : '') + (inicio ? ` · início: "${inicio}"` : '')
+    + (anti ? ' · ⚠ parece uma verificação anti-bot (a Regibox pode estar a bloquear servidores)' : '');
 }
 
 // ── Login ────────────────────────────────────────────────────────────────────
@@ -77,22 +114,34 @@ export function parseLoginForm(html) {
   return { fields, loginName, passName };
 }
 
+function loginFormFlags(html) {
+  const $ = cheerio.load(html || '');
+  return {
+    csrf: $('input[name="csrf_token"]').length > 0,
+    email: $('input[name^="login"]').filter((_, el) => $(el).attr('name') !== 'login').length > 0,
+    password: $('input[type="password"]').length > 0
+  };
+}
+
 async function doLogin() {
   const email = process.env.REGIBOX_EMAIL, password = process.env.REGIBOX_PASSWORD;
   if (!email || !password) throw new Error('REGIBOX_EMAIL / REGIBOX_PASSWORD não estão configurados no Vercel.');
 
   const jar = {};
-  const { res: r1, text: html } = await rfetch(loginPage(), jar);
-  if (r1.status >= 400) throw new Error(`Página de login da Regibox devolveu HTTP ${r1.status}.`);
-  const form = parseLoginForm(html);
-  if (!form) throw new Error('Não encontrei o formulário de login (a Regibox pode ter mudado a página).');
+  const p1 = await rfetch(loginPage(), jar, { headers: NAV_HEADERS });
+  if (p1.res.status >= 400) throw new Error(`Página de login da Regibox devolveu erro. Diagnóstico: ${describePage(p1.res, p1.text, p1.finalUrl, p1.hops)}`);
+  const form = parseLoginForm(p1.text);
+  if (!form) {
+    const f = loginFormFlags(p1.text);
+    throw new Error(`Não encontrei o formulário de login. Diagnóstico: ${describePage(p1.res, p1.text, p1.finalUrl, p1.hops)} · campos: csrf=${f.csrf} email=${f.email} password=${f.password}`);
+  }
 
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(form.fields)) body.set(k, v);
   body.set(form.loginName, email);
   body.set(form.passName, password);
 
-  const { res: r2, text: out } = await rfetch(loginPost(), jar, {
+  const p2 = await rfetch(loginPost(), jar, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -103,13 +152,15 @@ async function doLogin() {
     },
     body: body.toString()
   });
-  if (r2.status >= 400) throw new Error(`Login recusado pela Regibox (HTTP ${r2.status}).`);
+  const loginResp = clean(p2.text).slice(0, 150); // resposta do login (JSON curto, sem dados pessoais)
+  if (p2.res.status >= 400) throw new Error(`Login recusado pela Regibox. Diagnóstico: ${describePage(p2.res, p2.text, p2.finalUrl, p2.hops)}`);
   // Resposta de sucesso conhecida: {"action":"verifica_acesso_fun","id":"178",...}
   // O formato de erro (password errada) não foi capturado — a confirmação real é a verificação a seguir.
-  try { JSON.parse(out); } catch { /* ignora */ }
 
-  const { res: r3, text: home } = await rfetch(`${BASE}/php8/app3/pages/home.php`, jar, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-  if (looksLoggedOut(r3, home, 200)) throw new Error('Login falhou: confirma REGIBOX_EMAIL e REGIBOX_PASSWORD no Vercel.');
+  const p3 = await rfetch(`${BASE}/php8/app3/pages/home.php`, jar, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+  if (looksLoggedOut(p3.res, p3.text, 200)) {
+    throw new Error(`Login falhou: confirma REGIBOX_EMAIL e REGIBOX_PASSWORD no Vercel. Diagnóstico: resposta do login: ${loginResp || '(vazia)'} · página inicial: ${describePage(p3.res, p3.text, p3.finalUrl, p3.hops)}`);
+  }
 
   await redis(['SET', SESSION_KEY, JSON.stringify(jar), 'EX', SESSION_TTL]);
   return jar;
