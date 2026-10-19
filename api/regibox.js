@@ -18,12 +18,18 @@ export const config = { api: { bodyParser: true } };
 
 const BASE        = 'https://www.regibox.pt';
 const SESSION_KEY = 'regibox:session';
+// Marcas que têm de existir em cada página para a considerarmos "autenticada e válida"
+// (não sabemos como a Regibox responde a quem não tem sessão, por isso exigimos sinais positivos).
+const OK_HOME  = /home-bookings-(?:card|list|wrapper)|home-wods-wrapper|Workout do dia/;
+const OK_WOD   = /wod-card|wod-empty/;
+const OK_CLASS = /feed_time_slot|a_remaining|msg-image-container/;
 const SESSION_TTL = 60 * 60 * 6; // 6h — a duração real da sessão da Regibox é desconhecida; se expirar, faz login de novo
 const TIMEOUT_MS  = 12000;
 const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 const boxId     = () => process.env.REGIBOX_BOX_ID || '178';
 const loginPage = () => `${BASE}/php8/app3/pwa/${boxId()}/pages/login/index.php?type=direct&lang=pt&id_box=${boxId()}&pwa=${boxId()}`;
+const loginFormUrl = () => `${BASE}/php8/app3/pwa/${boxId()}/pages/login/login.php?pwa=${boxId()}&type=direct&lang=pt&id_box=${boxId()}`;
 const loginPost = () => `${BASE}/php8/app3/pwa/${boxId()}/pages/login/scripts/verifica_acesso.php?pwa=${boxId()}&pwa=${boxId()}&type=direct&id_box=${boxId()}`;
 
 // ── Redis (REST) ─────────────────────────────────────────────────────────────
@@ -128,12 +134,19 @@ async function doLogin() {
   if (!email || !password) throw new Error('REGIBOX_EMAIL / REGIBOX_PASSWORD não estão configurados no Vercel.');
 
   const jar = {};
-  const p1 = await rfetch(loginPage(), jar, { headers: NAV_HEADERS });
-  if (p1.res.status >= 400) throw new Error(`Página de login da Regibox devolveu erro. Diagnóstico: ${describePage(p1.res, p1.text, p1.finalUrl, p1.hops)}`);
-  const form = parseLoginForm(p1.text);
+  // 1) index.php é só uma "casca" (Framework7): serve para a sessão/cookies.
+  const p0 = await rfetch(loginPage(), jar, { headers: NAV_HEADERS });
+  if (p0.res.status >= 400) throw new Error(`Página de login da Regibox devolveu erro. Diagnóstico: ${describePage(p0.res, p0.text, p0.finalUrl, p0.hops)}`);
+
+  // 2) O formulário (csrf_token, acs, nomes dos campos) é carregado por JavaScript a partir de login.php.
+  const p1 = await rfetch(loginFormUrl(), jar, {
+    headers: { Accept: '*/*', Referer: loginPage(), 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'same-origin' }
+  });
+  let form = p1.res.status < 400 ? parseLoginForm(p1.text) : null;
+  if (!form) form = parseLoginForm(p0.text); // por segurança, caso o formulário volte a vir na página principal
   if (!form) {
     const f = loginFormFlags(p1.text);
-    throw new Error(`Não encontrei o formulário de login. Diagnóstico: ${describePage(p1.res, p1.text, p1.finalUrl, p1.hops)} · campos: csrf=${f.csrf} email=${f.email} password=${f.password}`);
+    throw new Error(`Não encontrei o formulário de login. Diagnóstico (login.php): ${describePage(p1.res, p1.text, p1.finalUrl, p1.hops)} · campos: csrf=${f.csrf} email=${f.email} password=${f.password} · página principal: HTTP ${p0.res.status}, ${(p0.text || '').length} bytes`);
   }
 
   const body = new URLSearchParams();
@@ -158,7 +171,7 @@ async function doLogin() {
   // O formato de erro (password errada) não foi capturado — a confirmação real é a verificação a seguir.
 
   const p3 = await rfetch(`${BASE}/php8/app3/pages/home.php`, jar, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-  if (looksLoggedOut(p3.res, p3.text, 200)) {
+  if (looksLoggedOut(p3.res, p3.text, 200) || !OK_HOME.test(p3.text || '')) {
     throw new Error(`Login falhou: confirma REGIBOX_EMAIL e REGIBOX_PASSWORD no Vercel. Diagnóstico: resposta do login: ${loginResp || '(vazia)'} · página inicial: ${describePage(p3.res, p3.text, p3.finalUrl, p3.hops)}`);
   }
 
@@ -181,16 +194,20 @@ async function getSession() {
   return { jar: await doLogin(), fresh: true };
 }
 
-// GET autenticado com 1 tentativa extra (login novo) se a sessão tiver expirado
-async function authedGet(path, state, minLen = 0) {
+// GET autenticado com 1 tentativa extra (login novo) se a sessão tiver expirado.
+// valid: expressão que a página tem de conter para ser considerada válida.
+async function authedGet(path, state, { minLen = 0, valid = null } = {}) {
   const url = `${BASE}/php8/app3/${path}`;
   const hdr = { headers: { 'X-Requested-With': 'XMLHttpRequest', Referer: `${BASE}/php8/app3/pages/app.php` } };
-  let { res, text } = await rfetch(url, state.jar, hdr);
-  if (looksLoggedOut(res, text, minLen) && !state.fresh) {
+  const bad = (res, text) => looksLoggedOut(res, text, minLen) || (valid && !valid.test(text || ''));
+  let { res, text, finalUrl, hops } = await rfetch(url, state.jar, hdr);
+  if (bad(res, text) && !state.fresh) {
     state.jar = await doLogin(); state.fresh = true;
-    ({ res, text } = await rfetch(url, state.jar, hdr));
+    ({ res, text, finalUrl, hops } = await rfetch(url, state.jar, hdr));
   }
-  if (looksLoggedOut(res, text, minLen)) throw new Error('A Regibox pediu login outra vez. Tenta de novo dentro de instantes.');
+  if (bad(res, text)) {
+    throw new Error(`A Regibox não devolveu a página esperada (sessão não iniciada?). Diagnóstico: ${describePage(res, text, finalUrl, hops)}`);
+  }
   if (res.status >= 400) throw new Error(`A Regibox devolveu HTTP ${res.status}.`);
   return text;
 }
@@ -280,7 +297,7 @@ async function creditosRestantes(state) {
   // A lista de aulas de um dia traz "Créditos restantes este mês: N" (só se houver aulas nesse dia)
   for (const off of [1, 2, 3]) {
     try {
-      const html = await authedGet(`pages/classes/classes_list.php?date=${lisbonDate(off)}&type=1&plano=0&box=`, state);
+      const html = await authedGet(`pages/classes/classes_list.php?date=${lisbonDate(off)}&type=1&plano=0&box=`, state, { valid: OK_CLASS });
       const c = parseCreditos(html);
       if (c !== null) return c;
     } catch { return null; }
@@ -306,13 +323,13 @@ export default async function handler(req, res) {
       const date = body.date || lisbonDate(0);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Data inválida (usa AAAA-MM-DD).' });
       const state = await getSession();
-      const html = await authedGet(`pages/cross/load_wod_dia.php?date=${date}&src=home`, state);
+      const html = await authedGet(`pages/cross/load_wod_dia.php?date=${date}&src=home`, state, { valid: OK_WOD });
       return res.status(200).json({ ok: true, date, ...parseWod(html) });
     }
 
     if (action === 'marcacoes') {
       const state = await getSession();
-      const home = await authedGet('pages/home.php', state, 200);
+      const home = await authedGet('pages/home.php', state, { minLen: 200, valid: OK_HOME });
       const { marcacoes } = parseMarcacoes(home);
       const creditos = await creditosRestantes(state);
       return res.status(200).json({ ok: true, marcacoes, creditos });

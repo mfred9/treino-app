@@ -83,7 +83,8 @@ export default async function handler(req, res) {
           Id: stepId++, StepType: 'E_Normal',
           Power: parseFloat((interval.ftp / 100).toFixed(2)),
           StartPower: 0, EndPower: 0, Time: sec,
-          Rpm: 0, Pace: 1, IntervalId: 0, WorkoutMessage: [],
+          Rpm: Number.isFinite(Number(interval.cadencia)) && Number(interval.cadencia) > 0 ? Math.round(Number(interval.cadencia)) : 0,
+          Pace: 1, IntervalId: 0, WorkoutMessage: [],
           IsManualGrade: false, ManualGradeValue: 0,
           ShowAveragePower: false, FlatRoad: 0
         });
