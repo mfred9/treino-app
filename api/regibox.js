@@ -11,6 +11,7 @@
 // Pedidos (POST, JSON):
 //   { secret, action: 'wod',       date: 'AAAA-MM-DD' }
 //   { secret, action: 'marcacoes' }
+//   { secret, action: 'aulas' }   → datas das aulas marcadas (calendário), para o quadro de horas
 // ═══════════════════════════════════════════════════════════════════════════
 import * as cheerio from 'cheerio';
 
@@ -23,6 +24,7 @@ const SESSION_KEY = 'regibox:session';
 const OK_HOME  = /home-bookings-(?:card|list|wrapper)|home-wods-wrapper|Workout do dia/;
 const OK_WOD   = /wod-card|wod-empty/;
 const OK_CLASS = /feed_time_slot|a_remaining|msg-image-container/;
+const OK_CAL   = /const rawEvents\s*=/;
 const SESSION_TTL = 60 * 60 * 6; // 6h — a duração real da sessão da Regibox é desconhecida; se expirar, faz login de novo
 const TIMEOUT_MS  = 12000;
 const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -287,6 +289,20 @@ export function parseCreditos(html) {
   return m ? Number(m[1]) : null;
 }
 
+
+// A página das aulas traz embebidos os "pontinhos" do calendário (as aulas MARCADAS do utilizador):
+//   const rawEvents = [{ date: '2026-10-20', color: '#25c93a' }, ...];
+// Devolve [{ data: 'AAAA-MM-DD', cor: '#......' }] sem repetidos, por ordem de data.
+export function parseAulasCalendario(html) {
+  const m = (html || '').match(/const rawEvents\s*=\s*\[([\s\S]*?)\]\s*;/);
+  if (!m) return null;
+  const vistos = new Map();
+  for (const e of m[1].matchAll(/date:\s*['"](\d{4}-\d{2}-\d{2})['"]\s*,\s*color:\s*['"](#[0-9a-fA-F]{3,8})['"]/g)) {
+    if (!vistos.has(e[1])) vistos.set(e[1], e[2]);
+  }
+  return [...vistos.entries()].map(([data, cor]) => ({ data, cor })).sort((a, b) => a.data.localeCompare(b.data));
+}
+
 // ── Datas (Europe/Lisbon) ────────────────────────────────────────────────────
 function lisbonDate(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86400000);
@@ -335,7 +351,15 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, marcacoes, creditos });
     }
 
-    return res.status(400).json({ error: 'Action inválida. Usa: wod ou marcacoes.' });
+    if (action === 'aulas') {
+      const state = await getSession();
+      const html = await authedGet('pages/classes/classes_services.php', state, { minLen: 500, valid: OK_CAL });
+      const aulas = parseAulasCalendario(html);
+      if (!aulas) throw new Error('Não consegui ler o calendário de aulas (a Regibox pode ter mudado a página).');
+      return res.status(200).json({ ok: true, aulas, primeira: aulas[0]?.data || null, ultima: aulas[aulas.length - 1]?.data || null });
+    }
+
+    return res.status(400).json({ error: 'Action inválida. Usa: wod, marcacoes ou aulas.' });
   } catch (err) {
     return res.status(502).json({ error: err.message || 'Erro ao contactar a Regibox.' });
   }

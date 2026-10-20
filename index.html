@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Treino App">
-<title>Treino App v157 - Dashboard Inteligente</title>
+<title>Treino App v159 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -940,7 +940,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v157</div>
+      <div class="header-title">TREINO <em>APP</em> v159</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1459,6 +1459,37 @@ footer {
       </div>
     </div>
 
+    <div class="section-label">Horas de treino</div>
+    <div class="feat-section" id="horas-section">
+      <div class="chart-header">
+        <div class="feat-section-title" style="margin:0">Horas por semana / mês</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select class="chart-select" id="horas-modo" onchange="renderHorasTreino()">
+            <option value="semana">Semana</option>
+            <option value="mes">Mês</option>
+          </select>
+          <button class="btn-refresh" id="btn-horas-cf" onclick="horasCarregarCrossfit()">🏋️ Atualizar CrossFit</button>
+        </div>
+      </div>
+      <div id="horas-nota" style="font-size:11px;color:var(--muted);margin:6px 0 10px;line-height:1.5"></div>
+      <div class="table-wrap">
+        <table id="horas-table">
+          <thead>
+            <tr>
+              <th id="horas-th-periodo">Semana</th>
+              <th style="text-align:right">Ciclismo</th>
+              <th style="text-align:right">CrossFit</th>
+              <th style="text-align:right">Outros</th>
+              <th style="text-align:right">Total</th>
+            </tr>
+          </thead>
+          <tbody id="horas-tbody">
+            <tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--muted)">A carregar...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="section-label">Gráficos</div>
 
     <!-- Gráfico volume semanal -->
@@ -1917,12 +1948,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v157 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v159 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v157"></script>
+<script src="app.js?v159"></script>
 </body>
 </html>

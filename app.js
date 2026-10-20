@@ -1093,6 +1093,7 @@ function renderPesoChart() {
 
 function renderFeatures() {
   crossfitInit();
+  renderHorasTreino();
   renderMetrics();
   renderWeeklyTable();
   renderVolumeChart();
@@ -5019,5 +5020,141 @@ async function crossfitLoadWod() {
     out.innerHTML = `<div style="color:#fca5a5;font-size:13px;text-align:center;padding:14px 0">❌ ${cfEsc(err.message)}</div>`;
   } finally {
     btn.disabled = false; btn.textContent = '🏋️ Ver WOD';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ── HORAS DE TREINO por semana / mês ────────────────────────
+// Ciclismo + Outros: atividades do Intervals.icu (appState.workouts, tempo em movimento).
+// CrossFit: aulas MARCADAS da Regibox (calendário), 1h cada, até hoje inclusive.
+// Semanas de domingo a sábado (como a tabela de Volume Semanal).
+// ═══════════════════════════════════════════════════════════
+const HORAS_SEMANAS = 26;
+const HORAS_MESES   = 6;
+const HORAS_CF_SEG  = 3600; // cada aula de CrossFit = 1h
+
+function horasEhCiclismo(tipo) {
+  return /ride|bike|cycl/i.test(tipo || '');
+}
+
+function horasYmd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function horasDeYmd(ymd) { // 'AAAA-MM-DD' → Date local (meio-dia, sem problemas de fuso)
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
+}
+
+function horasInicioSemana(ymd) { // domingo da semana desse dia
+  const d = horasDeYmd(ymd);
+  d.setDate(d.getDate() - d.getDay());
+  return horasYmd(d);
+}
+
+function horasFmt(seg) {
+  if (!seg) return '—';
+  const min = Math.round(seg / 60);
+  const h = Math.floor(min / 60), m = min % 60;
+  return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${m}min`;
+}
+
+// Devolve { periodos: [{chave, rotulo, bike, cf, outros}], totais }
+function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
+  const periodos = [];
+  const hoje = horasDeYmd(hojeYmd);
+  if (modo === 'mes') {
+    for (let i = 0; i < HORAS_MESES; i++) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1, 12);
+      periodos.push({ chave: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+        rotulo: d.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }), bike: 0, cf: 0, outros: 0 });
+    }
+  } else {
+    const dom = horasDeYmd(horasInicioSemana(hojeYmd));
+    for (let i = 0; i < HORAS_SEMANAS; i++) {
+      const ini = new Date(dom); ini.setDate(ini.getDate() - 7 * i);
+      const fim = new Date(ini); fim.setDate(fim.getDate() + 6);
+      const f = (x) => x.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+      periodos.push({ chave: horasYmd(ini), rotulo: `${f(ini)} – ${f(fim)}`, bike: 0, cf: 0, outros: 0 });
+    }
+  }
+  const idx = new Map(periodos.map(p => [p.chave, p]));
+  const chaveDe = (ymd) => modo === 'mes' ? ymd.slice(0, 7) : horasInicioSemana(ymd);
+
+  (workouts || []).forEach(w => {
+    const ymd = (w.start_date_local || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd > hojeYmd) return;
+    const p = idx.get(chaveDe(ymd));
+    if (!p) return;
+    const seg = w.moving_time || w.elapsed_time || 0;
+    if (horasEhCiclismo(w.type)) p.bike += seg; else p.outros += seg;
+  });
+
+  [...new Set(crossfitDatas || [])].forEach(ymd => {
+    if (ymd > hojeYmd) return; // aulas futuras ainda não contam
+    const p = idx.get(chaveDe(ymd));
+    if (p) p.cf += HORAS_CF_SEG;
+  });
+
+  const totais = { bike: 0, cf: 0, outros: 0 };
+  periodos.forEach(p => { totais.bike += p.bike; totais.cf += p.cf; totais.outros += p.outros; });
+  return { periodos, totais };
+}
+
+function renderHorasTreino() {
+  const tbody = document.getElementById('horas-tbody');
+  const sel   = document.getElementById('horas-modo');
+  if (!tbody || !sel) return;
+  const modo = sel.value === 'mes' ? 'mes' : 'semana';
+  const th = document.getElementById('horas-th-periodo');
+  if (th) th.textContent = modo === 'mes' ? 'Mês' : 'Semana';
+
+  const { periodos, totais } = horasCalcular(appState.workouts, appState.crossfitDatas, modo, cfTodayLisbon());
+  const tot = (p) => p.bike + p.cf + p.outros;
+  const linhas = periodos.map(p => `<tr>
+      <td style="white-space:nowrap">${cfEsc(p.rotulo)}</td>
+      <td style="text-align:right">${horasFmt(p.bike)}</td>
+      <td style="text-align:right">${horasFmt(p.cf)}</td>
+      <td style="text-align:right">${horasFmt(p.outros)}</td>
+      <td style="text-align:right;font-weight:600;color:var(--ink)">${horasFmt(tot(p))}</td>
+    </tr>`).join('');
+  const totTodos = totais.bike + totais.cf + totais.outros;
+  tbody.innerHTML = linhas + `<tr style="font-weight:600">
+      <td>Total (${modo === 'mes' ? HORAS_MESES + ' meses' : HORAS_SEMANAS + ' semanas'})</td>
+      <td style="text-align:right">${horasFmt(totais.bike)}</td>
+      <td style="text-align:right">${horasFmt(totais.cf)}</td>
+      <td style="text-align:right">${horasFmt(totais.outros)}</td>
+      <td style="text-align:right;color:var(--ink)">${horasFmt(totTodos)}</td>
+    </tr>`;
+
+  const nota = document.getElementById('horas-nota');
+  if (nota) {
+    const datas = appState.crossfitDatas;
+    if (!datas) {
+      nota.textContent = 'CrossFit ainda não carregado: clica em "Atualizar CrossFit" para somar as aulas da Regibox (1h cada).';
+    } else {
+      const desde = appState.crossfitInicio ? horasDeYmd(appState.crossfitInicio).toLocaleDateString('pt-PT') : '—';
+      const quando = appState.crossfitAtualizadoEm ? new Date(appState.crossfitAtualizadoEm).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      nota.textContent = `CrossFit: aulas marcadas na Regibox desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.`;
+    }
+  }
+}
+
+async function horasCarregarCrossfit() {
+  const btn = document.getElementById('btn-horas-cf');
+  const nota = document.getElementById('horas-nota');
+  if (!btn) return;
+  btn.disabled = true; btn.textContent = '⏳ A carregar...';
+  try {
+    const data = await cfCall({ action: 'aulas' });
+    appState.crossfitDatas = (data.aulas || []).map(a => a.data);
+    appState.crossfitInicio = data.primeira || null;
+    appState.crossfitAtualizadoEm = new Date().toISOString();
+    saveState();
+    renderHorasTreino();
+  } catch (err) {
+    if (nota) nota.innerHTML = `<span style="color:#fca5a5">❌ ${cfEsc(err.message)}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '🏋️ Atualizar CrossFit';
   }
 }
