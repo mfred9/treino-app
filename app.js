@@ -1092,8 +1092,8 @@ function renderPesoChart() {
 }
 
 function renderFeatures() {
-  crossfitInit();
   renderHorasTreino();
+  horasAutoCrossfit();
   renderMetrics();
   renderWeeklyTable();
   renderVolumeChart();
@@ -1428,6 +1428,10 @@ function renderWeeklyTable() {
   const tbody      = document.getElementById('weekly-tbody');
   const yearSelect = document.getElementById('weekly-year-select');
   if (!tbody || !yearSelect) return;
+  const modeEl = document.getElementById('weekly-mode');
+  const mode   = modeEl ? (modeEl.value === 'semana' ? 'semana' : 'mes') : 'semana';
+  const thPer  = document.getElementById('weekly-th-periodo');
+  if (thPer) thPer.textContent = mode === 'mes' ? 'Mês' : 'Semana';
 
   // Semana começa no domingo (getDay() === 0)
   function getWeekStart(date) {
@@ -1574,11 +1578,40 @@ function renderWeeklyTable() {
     return;
   }
 
-  // Máximo de km para barra visual
-  const maxKm = Math.max(...weeks.map(w => w.km));
+  // Linhas da tabela: semanas (domingo a sábado) ou meses
+  let rows;
+  if (mode === 'mes') {
+    const monthMap = new Map();
+    yearWorkouts.forEach(w => {
+      const key = (w.start_date_local || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(key)) return;
+      if (!monthMap.has(key)) {
+        const [y, m] = key.split('-').map(Number);
+        const nome = new Date(y, m - 1, 1, 12).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
+        monthMap.set(key, { key, label: nome.charAt(0).toUpperCase() + nome.slice(1), km: 0, elev: 0, tss: 0, time: 0, acts: 0 });
+      }
+      const e = monthMap.get(key);
+      e.km   += (w.distance || 0) / 1000;
+      e.elev += (w.total_elevation_gain || 0);
+      e.tss  += (w.icu_training_load || 0);
+      e.time += (w.moving_time || w.elapsed_time || 0);
+      e.acts += 1;
+    });
+    const keyHoje = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    rows = [...monthMap.values()].sort((a, b) => b.key.localeCompare(a.key)).map(m => ({ ...m, isCurrent: m.key === keyHoje }));
+  } else {
+    rows = weeks.map(w => ({
+      ...w,
+      label: `${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}`,
+      isCurrent: !!(thisWeek && w.weekStart.getTime() === thisWeek.weekStart.getTime())
+    }));
+  }
 
-  tbody.innerHTML = weeks.map(w => {
-    const isCurrent = thisWeek && w.weekStart.getTime() === thisWeek.weekStart.getTime();
+  // Máximo de km para barra visual
+  const maxKm = Math.max(...rows.map(r => r.km));
+
+  tbody.innerHTML = rows.map(w => {
+    const isCurrent = w.isCurrent;
     const barW      = maxKm > 0 ? (w.km / maxKm * 100).toFixed(0) : 0;
     const rowStyle  = isCurrent
       ? 'background:var(--orange-dim);'
@@ -1587,7 +1620,7 @@ function renderWeeklyTable() {
     return `<tr style="${rowStyle}">
       <td style="font-family:'JetBrains Mono',monospace;font-size:11px;white-space:nowrap">
         ${isCurrent ? '<span style="color:var(--orange);font-weight:600">▶ </span>' : ''}
-        ${fmtDate(w.weekStart)} – ${fmtDate(w.weekEnd)}
+        ${w.label}
       </td>
       <td style="text-align:right">
         <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
@@ -4912,8 +4945,7 @@ async function verificarPercursoIgualLinha(activityId, btn) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// ── CROSSFIT (Regibox) — só leitura ─────────────────────────
-// Só consulta quando clicas nos botões (não faz pedidos automáticos).
+// ── REGIBOX — funções de apoio (usadas no quadro de horas) ──
 // ═══════════════════════════════════════════════════════════
 function cfEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -4921,20 +4953,6 @@ function cfEsc(v) {
 
 function cfTodayLisbon() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
-
-function crossfitInit() {
-  const inp = document.getElementById('cf-wod-date');
-  if (inp && !inp.value) inp.value = cfTodayLisbon();
-}
-
-function crossfitShiftDay(delta) {
-  const inp = document.getElementById('cf-wod-date');
-  if (!inp) return;
-  const d = new Date((inp.value || cfTodayLisbon()) + 'T12:00:00');
-  d.setDate(d.getDate() + delta);
-  inp.value = d.toISOString().slice(0, 10);
-  return crossfitLoadWod();
 }
 
 async function cfCall(payload) {
@@ -4948,85 +4966,12 @@ async function cfCall(payload) {
   return data;
 }
 
-function cfFormatStart(secs) {
-  if (secs === null || secs === undefined) return '';
-  if (secs <= 0) return 'a decorrer / já começou';
-  const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60);
-  if (d > 0) return `começa em ${d}d ${h}h`;
-  if (h > 0) return `começa em ${h}h ${m}min`;
-  return `começa em ${m}min`;
-}
-
-async function crossfitLoadMarcacoes() {
-  const btn = document.getElementById('btn-cf-marcacoes');
-  const box = document.getElementById('cf-marcacoes');
-  if (!btn || !box) return;
-  btn.disabled = true; btn.textContent = '⏳ A carregar...';
-  box.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">A consultar a Regibox...</div>';
-  try {
-    const data = await cfCall({ action: 'marcacoes' });
-    const list = data.marcacoes || [];
-    const credito = (data.creditos === null || data.creditos === undefined) ? '' :
-      `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-family:'JetBrains Mono',monospace">Créditos restantes este mês: <strong style="color:var(--ink)">${cfEsc(data.creditos)}</strong></div>`;
-    if (!list.length) {
-      box.innerHTML = credito + '<div style="color:var(--muted);font-size:13px;text-align:center;padding:14px 0">Sem aulas marcadas.</div>';
-      return;
-    }
-    box.innerHTML = credito + list.map(a => {
-      const lot  = a.inscritos !== null ? `${a.inscritos}${a.lotacao ? ' / ' + a.lotacao : ''} inscritos` : '';
-      const hora = a.inicio ? `${a.dia} ${a.mes} · ${a.inicio}${a.fim ? '–' + a.fim : ''}` : '';
-      return `<div class="metric-card" style="margin-bottom:8px">
-        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <div style="font-weight:600;color:var(--ink)">${cfEsc(a.aula)}</div>
-          <div style="font-size:12px;color:var(--muted)">${cfEsc(a.local || '')}</div>
-        </div>
-        <div style="font-size:13px;color:var(--ink);margin-top:4px">${cfEsc(hora)}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:2px">${cfEsc([lot, cfFormatStart(a.comecaEmSegundos)].filter(Boolean).join(' · '))}</div>
-      </div>`;
-    }).join('');
-  } catch (err) {
-    box.innerHTML = `<div style="color:#fca5a5;font-size:13px;text-align:center;padding:14px 0">❌ ${cfEsc(err.message)}</div>`;
-  } finally {
-    btn.disabled = false; btn.textContent = '🔄 Marcações';
-  }
-}
-
-async function crossfitLoadWod() {
-  const btn = document.getElementById('btn-cf-wod');
-  const out = document.getElementById('cf-wod-result');
-  const inp = document.getElementById('cf-wod-date');
-  if (!btn || !out || !inp) return;
-  if (!inp.value) inp.value = cfTodayLisbon();
-  btn.disabled = true; btn.textContent = '⏳ A carregar...';
-  out.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:14px 0">A consultar a Regibox...</div>';
-  try {
-    const data = await cfCall({ action: 'wod', date: inp.value });
-    if (data.vazio || !(data.workouts || []).length) {
-      out.innerHTML = `<div style="color:var(--muted);font-size:13px;text-align:center;padding:14px 0">${cfEsc(data.mensagem || 'Sem workouts neste dia.')}</div>`;
-      return;
-    }
-    out.innerHTML = data.workouts.map(w => {
-      const chips = (w.tipoScore || []).map(t => `<span style="font-size:11px;border:0.5px solid var(--border);border-radius:6px;padding:2px 8px;color:var(--muted)">${cfEsc(t)}</span>`).join(' ');
-      const eq    = w.equipa ? `<span style="font-size:11px;color:var(--muted)">👥 ${cfEsc(w.equipa)}</span>` : '';
-      return `<div class="metric-card" style="margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <div style="font-weight:600;color:var(--ink)">${cfEsc(w.grupo || w.titulo)}${w.subgrupo ? ' · <span style="font-weight:400;color:var(--muted)">' + cfEsc(w.subgrupo) + '</span>' : ''}</div>
-          <div style="display:flex;gap:6px;align-items:center">${eq} ${chips}</div>
-        </div>
-        <div style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--ink)">${cfEsc(w.descricao)}</div>
-      </div>`;
-    }).join('');
-  } catch (err) {
-    out.innerHTML = `<div style="color:#fca5a5;font-size:13px;text-align:center;padding:14px 0">❌ ${cfEsc(err.message)}</div>`;
-  } finally {
-    btn.disabled = false; btn.textContent = '🏋️ Ver WOD';
-  }
-}
-
 // ═══════════════════════════════════════════════════════════
 // ── HORAS DE TREINO por semana / mês ────────────────────────
-// Ciclismo + Outros: atividades do Intervals.icu (appState.workouts, tempo em movimento).
-// CrossFit: aulas MARCADAS da Regibox (calendário), 1h cada, até hoje inclusive.
+// Ciclismo + Corrida: atividades do Intervals.icu (appState.workouts, tempo em movimento).
+// Outros tipos (caminhada, musculação, etc.) não contam.
+// CrossFit: aulas MARCADAS da Regibox (calendário), 1h cada, até hoje inclusive;
+// atualiza sozinho ao abrir a tab Features se os dados tiverem mais de 6h.
 // Semanas de domingo a sábado (como a tabela de Volume Semanal).
 // ═══════════════════════════════════════════════════════════
 const HORAS_SEMANAS = 26;
@@ -5035,6 +4980,10 @@ const HORAS_CF_SEG  = 3600; // cada aula de CrossFit = 1h
 
 function horasEhCiclismo(tipo) {
   return /ride|bike|cycl/i.test(tipo || '');
+}
+
+function horasEhCorrida(tipo) {
+  return /^(virtual|trail)?run$/i.test(tipo || '');
 }
 
 function horasYmd(d) {
@@ -5067,7 +5016,7 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
     for (let i = 0; i < HORAS_MESES; i++) {
       const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1, 12);
       periodos.push({ chave: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
-        rotulo: d.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }), bike: 0, cf: 0, outros: 0 });
+        rotulo: d.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }), bike: 0, cf: 0, corrida: 0 });
     }
   } else {
     const dom = horasDeYmd(horasInicioSemana(hojeYmd));
@@ -5075,7 +5024,7 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
       const ini = new Date(dom); ini.setDate(ini.getDate() - 7 * i);
       const fim = new Date(ini); fim.setDate(fim.getDate() + 6);
       const f = (x) => x.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
-      periodos.push({ chave: horasYmd(ini), rotulo: `${f(ini)} – ${f(fim)}`, bike: 0, cf: 0, outros: 0 });
+      periodos.push({ chave: horasYmd(ini), rotulo: `${f(ini)} – ${f(fim)}`, bike: 0, cf: 0, corrida: 0 });
     }
   }
   const idx = new Map(periodos.map(p => [p.chave, p]));
@@ -5087,7 +5036,8 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
     const p = idx.get(chaveDe(ymd));
     if (!p) return;
     const seg = w.moving_time || w.elapsed_time || 0;
-    if (horasEhCiclismo(w.type)) p.bike += seg; else p.outros += seg;
+    if (horasEhCiclismo(w.type)) p.bike += seg;
+    else if (horasEhCorrida(w.type)) p.corrida += seg;   // outros tipos são ignorados
   });
 
   [...new Set(crossfitDatas || [])].forEach(ymd => {
@@ -5096,8 +5046,8 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
     if (p) p.cf += HORAS_CF_SEG;
   });
 
-  const totais = { bike: 0, cf: 0, outros: 0 };
-  periodos.forEach(p => { totais.bike += p.bike; totais.cf += p.cf; totais.outros += p.outros; });
+  const totais = { bike: 0, cf: 0, corrida: 0 };
+  periodos.forEach(p => { totais.bike += p.bike; totais.cf += p.cf; totais.corrida += p.corrida; });
   return { periodos, totais };
 }
 
@@ -5110,41 +5060,59 @@ function renderHorasTreino() {
   if (th) th.textContent = modo === 'mes' ? 'Mês' : 'Semana';
 
   const { periodos, totais } = horasCalcular(appState.workouts, appState.crossfitDatas, modo, cfTodayLisbon());
-  const tot = (p) => p.bike + p.cf + p.outros;
+  const tot = (p) => p.bike + p.cf + p.corrida;
   const linhas = periodos.map(p => `<tr>
       <td style="white-space:nowrap">${cfEsc(p.rotulo)}</td>
       <td style="text-align:right">${horasFmt(p.bike)}</td>
       <td style="text-align:right">${horasFmt(p.cf)}</td>
-      <td style="text-align:right">${horasFmt(p.outros)}</td>
+      <td style="text-align:right">${horasFmt(p.corrida)}</td>
       <td style="text-align:right;font-weight:600;color:var(--ink)">${horasFmt(tot(p))}</td>
     </tr>`).join('');
-  const totTodos = totais.bike + totais.cf + totais.outros;
+  const totTodos = totais.bike + totais.cf + totais.corrida;
   tbody.innerHTML = linhas + `<tr style="font-weight:600">
       <td>Total (${modo === 'mes' ? HORAS_MESES + ' meses' : HORAS_SEMANAS + ' semanas'})</td>
       <td style="text-align:right">${horasFmt(totais.bike)}</td>
       <td style="text-align:right">${horasFmt(totais.cf)}</td>
-      <td style="text-align:right">${horasFmt(totais.outros)}</td>
+      <td style="text-align:right">${horasFmt(totais.corrida)}</td>
       <td style="text-align:right;color:var(--ink)">${horasFmt(totTodos)}</td>
     </tr>`;
 
   const nota = document.getElementById('horas-nota');
   if (nota) {
     const datas = appState.crossfitDatas;
+    const regra = ' Só contam Ciclismo, CrossFit e Corrida; outras atividades não entram.';
     if (!datas) {
-      nota.textContent = 'CrossFit ainda não carregado: clica em "Atualizar CrossFit" para somar as aulas da Regibox (1h cada).';
+      nota.textContent = 'CrossFit ainda não carregado: clica em "Atualizar CrossFit" para somar as aulas da Regibox (1h cada).' + regra;
     } else {
       const desde = appState.crossfitInicio ? horasDeYmd(appState.crossfitInicio).toLocaleDateString('pt-PT') : '—';
       const quando = appState.crossfitAtualizadoEm ? new Date(appState.crossfitAtualizadoEm).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      nota.textContent = `CrossFit: aulas marcadas na Regibox desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.`;
+      nota.textContent = `CrossFit: aulas marcadas na Regibox desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.` + regra;
     }
   }
 }
 
-async function horasCarregarCrossfit() {
+// Atualização automática do CrossFit: ao abrir a tab Features, se os dados tiverem mais de 6h.
+// Depois de uma falha só volta a tentar passados 10 min (para não insistir na Regibox a cada mudança de tab).
+const HORAS_CF_MAX_IDADE_MS = 6 * 60 * 60 * 1000;
+const HORAS_CF_REPETIR_MS   = 10 * 60 * 1000;
+let horasCfEmCurso = false;
+let horasCfUltimaTentativa = 0;
+
+function horasAutoCrossfit() {
+  if (horasCfEmCurso) return;
+  const quando = appState.crossfitAtualizadoEm ? new Date(appState.crossfitAtualizadoEm).getTime() : 0;
+  if (quando && Date.now() - quando < HORAS_CF_MAX_IDADE_MS) return;
+  if (Date.now() - horasCfUltimaTentativa < HORAS_CF_REPETIR_MS) return;
+  horasCarregarCrossfit(true);
+}
+
+async function horasCarregarCrossfit(auto = false) {
   const btn = document.getElementById('btn-horas-cf');
   const nota = document.getElementById('horas-nota');
-  if (!btn) return;
+  if (!btn || horasCfEmCurso) return;
+  horasCfEmCurso = true; horasCfUltimaTentativa = Date.now();
   btn.disabled = true; btn.textContent = '⏳ A carregar...';
+  if (auto && nota) nota.textContent = 'A atualizar o CrossFit (Regibox)...';
   try {
     const data = await cfCall({ action: 'aulas' });
     appState.crossfitDatas = (data.aulas || []).map(a => a.data);
@@ -5155,6 +5123,7 @@ async function horasCarregarCrossfit() {
   } catch (err) {
     if (nota) nota.innerHTML = `<span style="color:#fca5a5">❌ ${cfEsc(err.message)}</span>`;
   } finally {
-    btn.disabled = false; btn.textContent = '🏋️ Atualizar CrossFit';
+    horasCfEmCurso = false;
+    btn.disabled = false; btn.textContent = '🔄 Atualizar CrossFit';
   }
 }
