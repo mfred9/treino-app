@@ -347,6 +347,18 @@ export function normalizeWorkout(w) {
     delete n.blocos;
   }
 
+  // A IA pode devolver campos numéricos como strings ("60" em vez de 60).
+  // Forçar conversão para evitar falha no validateWorkout.
+  if (typeof n.duracao_total === 'string') n.duracao_total = Number(n.duracao_total);
+  if (typeof n.aquecimento === 'string')   n.aquecimento   = Number(n.aquecimento);
+  if (typeof n.arrefecimento === 'string') n.arrefecimento = Number(n.arrefecimento);
+
+  // Garantir que duracao de cada passo também é número
+  const normalizarDuracao = s => ({ ...s, duracao: typeof s.duracao === 'string' ? Number(s.duracao) : s.duracao });
+  if (Array.isArray(n.segmento_principal)) n.segmento_principal = n.segmento_principal.map(normalizarDuracao);
+  if (Array.isArray(n.aquecimento))        n.aquecimento        = n.aquecimento.map(normalizarDuracao);
+  if (Array.isArray(n.arrefecimento))      n.arrefecimento      = n.arrefecimento.map(normalizarDuracao);
+
   return n;
 }
 
