@@ -362,35 +362,52 @@ NOTAS:
 
 async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia, raceDate, workoutHistory) {
   const ftp = athleteData.ftp;
-  try {
-    const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
-    const parsed  = await callAI(prompt, aiConfig);
-    const treinos = parsed.treinos || [];
-    const raw     = treinos.find(w => w.tipo === tipo);
-    const norm    = raw ? normalizeWorkout(raw) : null;
-    const found   = norm && validateWorkout(norm) ? norm : null;
+  const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
 
-    if (found) {
-      // Margem de tolerância de 8% para além da faixa-alvo — a quantização em
-      // blocos/minutos nunca vai acertar ao TSS exacto, só precisa de estar perto.
-      const tssReal = calcTSS(buildIntervals(found, ftp));
-      const folga   = (alvo.tssMax - alvo.tssMin) * 0.08 + alvo.tssMax * 0.08;
-      if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
-        return sanitize(found, duration);
+  // Folga de 20% — a quantização em minutos inteiros pode afastar o TSS
+  // do alvo mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max).
+  const folga = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
+
+  // Lista de providers a tentar em sequência:
+  // 1º — o provider pedido pelo frontend (normalmente Gemini)
+  // 2º/3º — reservas automáticas com as keys disponíveis no ambiente
+  const reservas = [
+    { provider: 'groq',     model: 'meta-llama/llama-4-scout-17b-16e-instruct', apiKey: process.env.GROQ_API_KEY },
+    { provider: 'cerebras', model: 'gpt-oss-120b',                              apiKey: process.env.CEREBRAS_API_KEY },
+  ].filter(r => r.apiKey); // só inclui os que têm key configurada
+
+  const configs = [aiConfig, ...reservas];
+
+  for (let i = 0; i < configs.length; i++) {
+    const cfg = configs[i];
+    const etiqueta = i === 0 ? 'principal' : `reserva-${i} (${cfg.provider})`;
+    try {
+      const parsed  = await callAI(prompt, cfg);
+      const treinos = parsed.treinos || [];
+      const raw     = treinos.find(w => w.tipo === tipo);
+      const norm    = raw ? normalizeWorkout(raw) : null;
+      const found   = norm && validateWorkout(norm) ? norm : null;
+
+      if (found) {
+        const tssReal = calcTSS(buildIntervals(found, ftp));
+        if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
+          console.log(`[v2] ${tipo} OK via ${etiqueta}: TSS ${tssReal} dentro de [${alvo.tssMin}-${alvo.tssMax}] ±folga`);
+          return sanitize(found, duration);
+        }
+        console.log(`[v2] TSS fora da faixa-alvo para ${tipo} via ${etiqueta}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a tentar próximo provider`);
+      } else {
+        console.log(`[v2] ${tipo} via ${etiqueta}: treino inválido ou tipo não encontrado na resposta`);
       }
-      console.log(`[v2] TSS fora da faixa-alvo para ${tipo}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a usar fallback`);
+    } catch (err) {
+      console.error(`[v2] Erro ao gerar ${tipo} via ${etiqueta}:`, err.message);
     }
-
-    console.log(`[v2] Fallback para ${tipo}`);
-    const w = sanitize(getFallbackTreino(tipo, duration), duration);
-    w.isFallback = true;
-    return w;
-  } catch (err) {
-    console.error(`[v2] Erro ao gerar ${tipo}:`, err.message);
-    const w = sanitize(getFallbackTreino(tipo, duration), duration);
-    w.isFallback = true;
-    return w;
   }
+
+  // Todos os providers falharam ou ficaram fora da faixa — usar fallback estático
+  console.log(`[v2] Todos os providers falharam para ${tipo} — a usar fallback estático`);
+  const w = sanitize(getFallbackTreino(tipo, duration), duration);
+  w.isFallback = true;
+  return w;
 }
 
 export default async function handler(req, res) {
