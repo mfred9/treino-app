@@ -364,22 +364,20 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
   const ftp = athleteData.ftp;
   const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
 
-  // Folga de 20% — a quantização em minutos inteiros pode afastar o TSS
-  // do alvo mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max).
+  // Folga de 20% — a quantização em minutos inteiros afasta o TSS do alvo
+  // mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max).
   const folga = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
 
-  // Lista de providers a tentar em sequência:
-  // 1º — o provider pedido pelo frontend (normalmente Gemini)
-  // 2º/3º — reservas automáticas com as keys disponíveis no ambiente
+  // Lista de providers a tentar em sequência.
+  // Reservas só entram se tiverem key configurada no ambiente.
   const reservas = [
-    { provider: 'groq',     model: 'meta-llama/llama-4-scout-17b-16e-instruct', apiKey: process.env.GROQ_API_KEY },
-    { provider: 'cerebras', model: 'gpt-oss-120b',                              apiKey: process.env.CEREBRAS_API_KEY },
-  ].filter(r => r.apiKey); // só inclui os que têm key configurada
+    { provider: 'cerebras', model: 'llama-3.3-70b', apiKey: process.env.CEREBRAS_API_KEY },
+  ].filter(r => r.apiKey);
 
   const configs = [aiConfig, ...reservas];
 
   for (let i = 0; i < configs.length; i++) {
-    const cfg = configs[i];
+    const cfg      = configs[i];
     const etiqueta = i === 0 ? 'principal' : `reserva-${i} (${cfg.provider})`;
     try {
       const parsed  = await callAI(prompt, cfg);
@@ -394,7 +392,7 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
           console.log(`[v2] ${tipo} OK via ${etiqueta}: TSS ${tssReal} dentro de [${alvo.tssMin}-${alvo.tssMax}] ±folga`);
           return sanitize(found, duration);
         }
-        console.log(`[v2] TSS fora da faixa-alvo para ${tipo} via ${etiqueta}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a tentar próximo provider`);
+        console.log(`[v2] TSS fora da faixa para ${tipo} via ${etiqueta}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a tentar próximo`);
       } else {
         console.log(`[v2] ${tipo} via ${etiqueta}: treino inválido ou tipo não encontrado na resposta`);
       }
@@ -403,7 +401,7 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
     }
   }
 
-  // Todos os providers falharam ou ficaram fora da faixa — usar fallback estático
+  // Todos os providers falharam — usar fallback estático
   console.log(`[v2] Todos os providers falharam para ${tipo} — a usar fallback estático`);
   const w = sanitize(getFallbackTreino(tipo, duration), duration);
   w.isFallback = true;
