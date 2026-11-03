@@ -362,50 +362,50 @@ NOTAS:
 
 async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia, raceDate, workoutHistory) {
   const ftp = athleteData.ftp;
-  const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
+  try {
+    const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
+    const parsed  = await callAI(prompt, aiConfig);
+    const treinos = parsed.treinos || [];
+    const raw     = treinos.find(w => w.tipo === tipo);
 
-  // Folga de 20% — a quantização em minutos inteiros afasta o TSS do alvo
-  // mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max).
-  const folga = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
-
-  // Lista de providers a tentar em sequência.
-  // Reservas só entram se tiverem key configurada no ambiente.
-  const reservas = [
-    { provider: 'cerebras', model: 'llama-3.3-70b', apiKey: process.env.CEREBRAS_API_KEY },
-  ].filter(r => r.apiKey);
-
-  const configs = [aiConfig, ...reservas];
-
-  for (let i = 0; i < configs.length; i++) {
-    const cfg      = configs[i];
-    const etiqueta = i === 0 ? 'principal' : `reserva-${i} (${cfg.provider})`;
-    try {
-      const parsed  = await callAI(prompt, cfg);
-      const treinos = parsed.treinos || [];
-      const raw     = treinos.find(w => w.tipo === tipo);
-      const norm    = raw ? normalizeWorkout(raw) : null;
-      const found   = norm && validateWorkout(norm) ? norm : null;
-
-      if (found) {
-        const tssReal = calcTSS(buildIntervals(found, ftp));
-        if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
-          console.log(`[v2] ${tipo} OK via ${etiqueta}: TSS ${tssReal} dentro de [${alvo.tssMin}-${alvo.tssMax}] ±folga`);
-          return sanitize(found, duration);
-        }
-        console.log(`[v2] TSS fora da faixa para ${tipo} via ${etiqueta}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a tentar próximo`);
-      } else {
-        console.log(`[v2] ${tipo} via ${etiqueta}: treino inválido ou tipo não encontrado na resposta`);
-      }
-    } catch (err) {
-      console.error(`[v2] Erro ao gerar ${tipo} via ${etiqueta}:`, err.message);
+    // ── DIAGNÓSTICO TEMPORÁRIO — remover após análise ──
+    console.log(`[DIAG] parsed.treinos count: ${treinos.length}`);
+    if (raw) {
+      console.log(`[DIAG] raw keys: ${Object.keys(raw).join(', ')}`);
+      console.log(`[DIAG] tipo=${raw.tipo} duracao_total=${JSON.stringify(raw.duracao_total)} (${typeof raw.duracao_total})`);
+      console.log(`[DIAG] aquecimento=${JSON.stringify(raw.aquecimento)?.slice(0,120)}`);
+      console.log(`[DIAG] arrefecimento=${JSON.stringify(raw.arrefecimento)?.slice(0,120)}`);
+      console.log(`[DIAG] segmento_principal[0]=${JSON.stringify(raw.segmento_principal?.[0])}`);
+      if (raw.segmento_principal) console.log(`[DIAG] segmento_principal count: ${raw.segmento_principal.length}`);
+    } else {
+      console.log(`[DIAG] tipo "${tipo}" não encontrado na resposta. Tipos recebidos: ${treinos.map(t=>t.tipo).join(', ')}`);
     }
-  }
+    // ── FIM DIAGNÓSTICO ──
 
-  // Todos os providers falharam — usar fallback estático
-  console.log(`[v2] Todos os providers falharam para ${tipo} — a usar fallback estático`);
-  const w = sanitize(getFallbackTreino(tipo, duration), duration);
-  w.isFallback = true;
-  return w;
+    const norm    = raw ? normalizeWorkout(raw) : null;
+    const found   = norm && validateWorkout(norm) ? norm : null;
+
+    if (found) {
+      // Margem de tolerância de 8% para além da faixa-alvo — a quantização em
+      // blocos/minutos nunca vai acertar ao TSS exacto, só precisa de estar perto.
+      const tssReal = calcTSS(buildIntervals(found, ftp));
+      const folga   = (alvo.tssMax - alvo.tssMin) * 0.08 + alvo.tssMax * 0.08;
+      if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
+        return sanitize(found, duration);
+      }
+      console.log(`[v2] TSS fora da faixa-alvo para ${tipo}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a usar fallback`);
+    }
+
+    console.log(`[v2] Fallback para ${tipo}`);
+    const w = sanitize(getFallbackTreino(tipo, duration), duration);
+    w.isFallback = true;
+    return w;
+  } catch (err) {
+    console.error(`[v2] Erro ao gerar ${tipo}:`, err.message);
+    const w = sanitize(getFallbackTreino(tipo, duration), duration);
+    w.isFallback = true;
+    return w;
+  }
 }
 
 export default async function handler(req, res) {
