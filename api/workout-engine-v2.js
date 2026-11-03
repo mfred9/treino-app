@@ -347,6 +347,37 @@ export function normalizeWorkout(w) {
     delete n.blocos;
   }
 
+  // ── Campos numéricos: converter string→número (a IA pode devolver "60" em vez de 60)
+  if (typeof n.duracao_total === 'string') n.duracao_total = Number(n.duracao_total);
+  if (typeof n.aquecimento   === 'string') n.aquecimento   = Number(n.aquecimento);
+  if (typeof n.arrefecimento === 'string') n.arrefecimento = Number(n.arrefecimento);
+
+  const _toNum = s => ({ ...s, duracao: typeof s.duracao === 'string' ? Number(s.duracao) : s.duracao });
+  if (Array.isArray(n.segmento_principal)) n.segmento_principal = n.segmento_principal.map(_toNum);
+  if (Array.isArray(n.aquecimento))        n.aquecimento        = n.aquecimento.map(_toNum);
+  if (Array.isArray(n.arrefecimento))      n.arrefecimento      = n.arrefecimento.map(_toNum);
+
+  // ── Campos em falta: reconstruir a partir dos passos quando a IA os omite
+  // arrefecimento em falta — criar passo de recuperação padrão de 5min
+  if (n.arrefecimento === undefined || n.arrefecimento === null) {
+    n.arrefecimento = [{ zona: 'z1_recovery', duracao: 5 }];
+  }
+
+  // duracao_total em falta — calcular a partir da soma de todos os passos
+  if (typeof n.duracao_total !== 'number' || isNaN(n.duracao_total)) {
+    const somaAqua = Array.isArray(n.aquecimento)
+      ? n.aquecimento.reduce((s, p) => s + (Number(p.duracao) || 0), 0)
+      : (Number(n.aquecimento) || 0);
+    const somaPrinc = Array.isArray(n.segmento_principal)
+      ? n.segmento_principal.reduce((s, p) => s + (Number(p.duracao) || 0), 0)
+      : 0;
+    const somaArref = Array.isArray(n.arrefecimento)
+      ? n.arrefecimento.reduce((s, p) => s + (Number(p.duracao) || 0), 0)
+      : (Number(n.arrefecimento) || 0);
+    n.duracao_total = somaAqua + somaPrinc + somaArref;
+    console.log(`[normalize] duracao_total recalculado para ${n.tipo}: ${n.duracao_total}min (aquec=${somaAqua}, princ=${somaPrinc}, arref=${somaArref})`);
+  }
+
   return n;
 }
 

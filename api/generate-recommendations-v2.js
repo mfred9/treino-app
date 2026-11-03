@@ -367,29 +367,15 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
     const parsed  = await callAI(prompt, aiConfig);
     const treinos = parsed.treinos || [];
     const raw     = treinos.find(w => w.tipo === tipo);
-
-    // ── DIAGNÓSTICO TEMPORÁRIO — remover após análise ──
-    console.log(`[DIAG] parsed.treinos count: ${treinos.length}`);
-    if (raw) {
-      console.log(`[DIAG] raw keys: ${Object.keys(raw).join(', ')}`);
-      console.log(`[DIAG] tipo=${raw.tipo} duracao_total=${JSON.stringify(raw.duracao_total)} (${typeof raw.duracao_total})`);
-      console.log(`[DIAG] aquecimento=${JSON.stringify(raw.aquecimento)?.slice(0,120)}`);
-      console.log(`[DIAG] arrefecimento=${JSON.stringify(raw.arrefecimento)?.slice(0,120)}`);
-      console.log(`[DIAG] segmento_principal[0]=${JSON.stringify(raw.segmento_principal?.[0])}`);
-      if (raw.segmento_principal) console.log(`[DIAG] segmento_principal count: ${raw.segmento_principal.length}`);
-    } else {
-      console.log(`[DIAG] tipo "${tipo}" não encontrado na resposta. Tipos recebidos: ${treinos.map(t=>t.tipo).join(', ')}`);
-    }
-    // ── FIM DIAGNÓSTICO ──
-
     const norm    = raw ? normalizeWorkout(raw) : null;
     const found   = norm && validateWorkout(norm) ? norm : null;
 
     if (found) {
-      // Margem de tolerância de 8% para além da faixa-alvo — a quantização em
-      // blocos/minutos nunca vai acertar ao TSS exacto, só precisa de estar perto.
+      // Margem de tolerância de 20% para além da faixa-alvo — a quantização em
+      // blocos/minutos inteiros afasta o TSS do alvo mais do que 8%,
+      // especialmente em tipos complexos (Over-Under, VO2 Max, Anaerobic).
       const tssReal = calcTSS(buildIntervals(found, ftp));
-      const folga   = (alvo.tssMax - alvo.tssMin) * 0.08 + alvo.tssMax * 0.08;
+      const folga   = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
       if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
         return sanitize(found, duration);
       }
