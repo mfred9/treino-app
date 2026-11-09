@@ -317,7 +317,7 @@ REGRAS CRÍTICAS:
 7. "contexto_hoje" TEM de referir explicitamente, sempre que existam, o TSB, o ACWR, a monotonia/TID e o contexto de prova/táper — não apenas um deles. Se houver qualquer sinal de risco (ACWR alto, monotonia elevada, excesso de zona cinzenta) ou táper activo, isso tem prioridade sobre a intensidade normal do tipo pedido, mesmo que a sacrifique.
 8. OBRIGATÓRIO — RESPEITAR O TSS-ALVO indicado acima (entre ${alvo.tssMin} e ${alvo.tssMax}). Tens liberdade total para escolher a estrutura, as zonas e a progressão — mas o TSS final tem de cair dentro desta faixa. Não é suficiente mencionar o ACWR/Monotonia na explicação se o TSS final ficar fora da faixa.
 
-EXEMPLOS DE SEGMENTO_PRINCIPAL por tipo (usa como inspiração, NÃO copies exactamente — gera variações criativas):
+EXEMPLOS DE SEGMENTO_PRINCIPAL por tipo (os exemplos abaixo foram desenhados para um treino de 60min total, com aquecimento+arrefecimento típicos de 12min, logo segmento_principal=48min — escala proporcionalmente para ${duration}min). ATENÇÃO CRÍTICA: aquecimento + segmento_principal + arrefecimento TEM de somar EXACTAMENTE ${duration}min no total — confirma esta soma antes de responder. Usa os exemplos como referência de estrutura e progressão, gera variações criativas mas nunca encurtes o segmento_principal a ponto de o treino total ficar abaixo de ${duration}min:
 
 Recovery: [{zona:z1_recovery,dur:30,cad:98},{zona:z1_recovery,dur:13},{zonaInicial:z1_recovery,zonaFinal:z2_endurance,dur:5}]
 Endurance: [{zona:z2_endurance,dur:12},{zona:z3_tempo,dur:3},{zona:z2_endurance,dur:15,cad:80},{zona:z3_tempo,dur:2},{zona:z2_endurance,dur:10,cad:95},{zona:z2_endurance,dur:6}]
@@ -362,36 +362,49 @@ NOTAS:
 
 async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiConfig, wellnessData, focoCadencia, raceDate, workoutHistory) {
   const ftp = athleteData.ftp;
-  try {
-    const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
-    const parsed  = await callAI(prompt, aiConfig);
-    const treinos = parsed.treinos || [];
-    const raw     = treinos.find(w => w.tipo === tipo);
-    const norm    = raw ? normalizeWorkout(raw) : null;
-    const found   = norm && validateWorkout(norm) ? norm : null;
+  const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
 
-    if (found) {
-      // Margem de tolerância de 20% para além da faixa-alvo — a quantização em
-      // blocos/minutos inteiros afasta o TSS do alvo mais do que 8%,
-      // especialmente em tipos complexos (Over-Under, VO2 Max, Anaerobic).
-      const tssReal = calcTSS(buildIntervals(found, ftp));
-      const folga   = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
-      if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
-        return sanitize(found, duration);
+  // Folga de 20% — a quantização em minutos inteiros afasta o TSS do alvo
+  // mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max, Anaerobic).
+  const folga = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
+
+  // Lista de providers a tentar em sequência. Reservas só entram se tiverem
+  // key configurada no ambiente (process.env.CEREBRAS_API_KEY).
+  const reservas = [
+    { provider: 'cerebras', model: 'llama-3.3-70b', apiKey: process.env.CEREBRAS_API_KEY },
+  ].filter(r => r.apiKey);
+
+  const configs = [aiConfig, ...reservas];
+
+  for (let i = 0; i < configs.length; i++) {
+    const cfg      = configs[i];
+    const etiqueta = i === 0 ? 'principal' : `reserva-${i} (${cfg.provider})`;
+    try {
+      const parsed  = await callAI(prompt, cfg);
+      const treinos = parsed.treinos || [];
+      const raw     = treinos.find(w => w.tipo === tipo);
+      const norm    = raw ? normalizeWorkout(raw) : null;
+      const found   = norm && validateWorkout(norm) ? norm : null;
+
+      if (found) {
+        const tssReal = calcTSS(buildIntervals(found, ftp));
+        if (tssReal >= alvo.tssMin - folga && tssReal <= alvo.tssMax + folga) {
+          console.log(`[v2] ${tipo} OK via ${etiqueta}: TSS ${tssReal} dentro de [${alvo.tssMin}-${alvo.tssMax}] ±folga`);
+          return sanitize(found, duration);
+        }
+        console.log(`[v2] TSS fora da faixa para ${tipo} via ${etiqueta}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a tentar próximo`);
+      } else {
+        console.log(`[v2] ${tipo} via ${etiqueta}: treino inválido ou tipo não encontrado na resposta`);
       }
-      console.log(`[v2] TSS fora da faixa-alvo para ${tipo}: gerado ${tssReal}, alvo [${alvo.tssMin}-${alvo.tssMax}] — a usar fallback`);
+    } catch (err) {
+      console.error(`[v2] Erro ao gerar ${tipo} via ${etiqueta}:`, err.message);
     }
-
-    console.log(`[v2] Fallback para ${tipo}`);
-    const w = sanitize(getFallbackTreino(tipo, duration), duration);
-    w.isFallback = true;
-    return w;
-  } catch (err) {
-    console.error(`[v2] Erro ao gerar ${tipo}:`, err.message);
-    const w = sanitize(getFallbackTreino(tipo, duration), duration);
-    w.isFallback = true;
-    return w;
   }
+
+  console.log(`[v2] Todos os providers falharam para ${tipo} — a usar fallback estático`);
+  const w = sanitize(getFallbackTreino(tipo, duration), duration);
+  w.isFallback = true;
+  return w;
 }
 
 export default async function handler(req, res) {
