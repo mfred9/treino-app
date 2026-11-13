@@ -371,7 +371,7 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
   // Lista de providers a tentar em sequência. Reservas só entram se tiverem
   // key configurada no ambiente (process.env.CEREBRAS_API_KEY).
   const reservas = [
-    { provider: 'cerebras', model: 'llama-3.3-70b', apiKey: process.env.CEREBRAS_API_KEY },
+    { provider: 'cerebras', model: 'gpt-oss-120b', apiKey: process.env.CEREBRAS_API_KEY },
   ].filter(r => r.apiKey);
 
   const configs = [aiConfig, ...reservas];

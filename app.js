@@ -1094,6 +1094,7 @@ function renderPesoChart() {
 function renderFeatures() {
   renderHorasTreino();
   horasAutoCrossfit();
+  renderCalendario();
   renderMetrics();
   renderWeeklyTable();
   renderVolumeChart();
@@ -5051,6 +5052,73 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
   return { periodos, totais };
 }
 
+// Devolve os 7 dias (domingo a sábado) de uma semana, cada um com o total de
+// segundos de Ciclismo + Corrida + CrossFit nesse dia específico.
+function horasDetalheSemana(workouts, crossfitDatas, chaveSemana, hojeYmd) {
+  const dias = [];
+  const ini = horasDeYmd(chaveSemana);
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(ini); d.setDate(d.getDate() + i);
+    const ymd = horasYmd(d);
+    dias.push({
+      ymd,
+      nome: d.toLocaleDateString('pt-PT', { weekday: 'long' }),
+      rotulo: d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }),
+      seg: 0,
+    });
+  }
+  const idx = new Map(dias.map(d => [d.ymd, d]));
+
+  (workouts || []).forEach(w => {
+    const ymd = (w.start_date_local || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd > hojeYmd) return;
+    const d = idx.get(ymd);
+    if (!d) return;
+    const seg = w.moving_time || w.elapsed_time || 0;
+    if (horasEhCiclismo(w.type) || horasEhCorrida(w.type)) d.seg += seg;
+  });
+
+  [...new Set(crossfitDatas || [])].forEach(ymd => {
+    if (ymd > hojeYmd) return;
+    const d = idx.get(ymd);
+    if (d) d.seg += HORAS_CF_SEG;
+  });
+
+  return dias;
+}
+
+// Abre/fecha o detalhe dia-a-dia de uma semana (só usado em modo "semana").
+function horasToggleDetalhe(chave) {
+  const row = document.querySelector(`tr[data-chave="${CSS.escape(chave)}"]`);
+  if (!row) return;
+
+  const next = row.nextElementSibling;
+  if (next && next.classList.contains('horas-detalhe-row')) {
+    next.remove();
+    const btn = row.querySelector('.horas-btn-detalhe');
+    if (btn) btn.textContent = '▸ Ver';
+    return;
+  }
+
+  // Fechar qualquer outro detalhe aberto antes de abrir este.
+  document.querySelectorAll('.horas-detalhe-row').forEach(r => r.remove());
+  document.querySelectorAll('.horas-btn-detalhe').forEach(b => b.textContent = '▸ Ver');
+
+  const dias = horasDetalheSemana(appState.workouts, appState.crossfitDatas, chave, cfTodayLisbon());
+  const linhasDias = dias.map(d => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)">
+      <span style="text-transform:capitalize">${cfEsc(d.nome)} ${cfEsc(d.rotulo)}</span>
+      <span style="font-weight:600;color:var(--ink)">${horasFmt(d.seg)}</span>
+    </div>`).join('');
+
+  const tr = document.createElement('tr');
+  tr.className = 'horas-detalhe-row';
+  tr.innerHTML = `<td colspan="6" style="background:var(--orange-dim);padding:10px 14px">${linhasDias}</td>`;
+  row.after(tr);
+
+  const btn = row.querySelector('.horas-btn-detalhe');
+  if (btn) btn.textContent = '▾ Fechar';
+}
+
 function renderHorasTreino() {
   const tbody = document.getElementById('horas-tbody');
   const sel   = document.getElementById('horas-modo');
@@ -5058,15 +5126,18 @@ function renderHorasTreino() {
   const modo = sel.value === 'mes' ? 'mes' : 'semana';
   const th = document.getElementById('horas-th-periodo');
   if (th) th.textContent = modo === 'mes' ? 'Mês' : 'Semana';
+  const thDetalhes = document.getElementById('horas-th-detalhes');
+  if (thDetalhes) thDetalhes.textContent = modo === 'semana' ? 'Detalhes' : '';
 
   const { periodos, totais } = horasCalcular(appState.workouts, appState.crossfitDatas, modo, cfTodayLisbon());
   const tot = (p) => p.bike + p.cf + p.corrida;
-  const linhas = periodos.map(p => `<tr>
+  const linhas = periodos.map(p => `<tr data-chave="${cfEsc(p.chave)}">
       <td style="white-space:nowrap">${cfEsc(p.rotulo)}</td>
       <td style="text-align:right">${horasFmt(p.bike)}</td>
       <td style="text-align:right">${horasFmt(p.cf)}</td>
       <td style="text-align:right">${horasFmt(p.corrida)}</td>
       <td style="text-align:right;font-weight:600;color:var(--ink)">${horasFmt(tot(p))}</td>
+      <td style="text-align:right">${modo === 'semana' ? `<button class="btn-refresh horas-btn-detalhe" onclick="horasToggleDetalhe('${cfEsc(p.chave)}')">▸ Ver</button>` : ''}</td>
     </tr>`).join('');
   const totTodos = totais.bike + totais.cf + totais.corrida;
   tbody.innerHTML = linhas + `<tr style="font-weight:600">
@@ -5075,6 +5146,7 @@ function renderHorasTreino() {
       <td style="text-align:right">${horasFmt(totais.cf)}</td>
       <td style="text-align:right">${horasFmt(totais.corrida)}</td>
       <td style="text-align:right;color:var(--ink)">${horasFmt(totTodos)}</td>
+      <td></td>
     </tr>`;
 
   const nota = document.getElementById('horas-nota');
@@ -5089,6 +5161,75 @@ function renderHorasTreino() {
       nota.textContent = `CrossFit: aulas marcadas na Regibox desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.` + regra;
     }
   }
+}
+
+// ── CALENDÁRIO — atividades por dia (CrossFit / Corrida / BTT) ──
+let calAno = null, calMes = null; // inicializados no primeiro render, com o mês atual
+
+function calMudarMes(delta) {
+  if (calAno === null) return;
+  calMes += delta;
+  if (calMes < 0) { calMes = 11; calAno--; }
+  else if (calMes > 11) { calMes = 0; calAno++; }
+  renderCalendario();
+}
+
+function renderCalendario() {
+  const grid  = document.getElementById('cal-grid');
+  const label = document.getElementById('cal-label');
+  if (!grid || !label) return;
+
+  const hojeYmd = cfTodayLisbon();
+  if (calAno === null) {
+    const hoje = horasDeYmd(hojeYmd);
+    calAno = hoje.getFullYear();
+    calMes = hoje.getMonth();
+  }
+
+  const primeiroDia = new Date(calAno, calMes, 1, 12);
+  const diasNoMes    = new Date(calAno, calMes + 1, 0).getDate();
+  const offset       = primeiroDia.getDay(); // 0 = domingo
+
+  label.textContent = primeiroDia.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
+    .replace(/^\p{L}/u, c => c.toUpperCase());
+
+  // Mapear que tipos de atividade existem em cada dia deste mês.
+  const porDia = new Map();
+  (appState.workouts || []).forEach(w => {
+    const ymd = (w.start_date_local || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd > hojeYmd) return;
+    const d = horasDeYmd(ymd);
+    if (d.getFullYear() !== calAno || d.getMonth() !== calMes) return;
+    const dia = d.getDate();
+    const set = porDia.get(dia) || new Set();
+    if (horasEhCiclismo(w.type)) set.add('btt');
+    else if (horasEhCorrida(w.type)) set.add('corrida');
+    porDia.set(dia, set);
+  });
+  [...new Set(appState.crossfitDatas || [])].forEach(ymd => {
+    if (ymd > hojeYmd) return;
+    const d = horasDeYmd(ymd);
+    if (d.getFullYear() !== calAno || d.getMonth() !== calMes) return;
+    const dia = d.getDate();
+    const set = porDia.get(dia) || new Set();
+    set.add('cf');
+    porDia.set(dia, set);
+  });
+
+  const cores = { cf: 'var(--red)', corrida: 'var(--green)', btt: 'var(--blue)' };
+  let html = '';
+  for (let i = 0; i < offset; i++) {
+    html += `<div style="aspect-ratio:1;visibility:hidden"></div>`;
+  }
+  for (let dia = 1; dia <= diasNoMes; dia++) {
+    const tipos = [...(porDia.get(dia) || [])];
+    const dots  = tipos.map(t => `<span style="width:6px;height:6px;border-radius:50%;background:${cores[t]}"></span>`).join('');
+    html += `<div style="aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:8px;background:var(--paper3)">
+        <span style="font-size:12px;color:var(--ink)">${dia}</span>
+        <div style="display:flex;gap:2px;height:6px">${dots}</div>
+      </div>`;
+  }
+  grid.innerHTML = html;
 }
 
 // Atualização automática do CrossFit: ao abrir a tab Features, se os dados tiverem mais de 6h.

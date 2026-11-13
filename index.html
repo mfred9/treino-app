@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Treino App">
-<title>Treino App v163 - Dashboard Inteligente</title>
+<title>Treino App v165 - Dashboard Inteligente</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -940,7 +940,7 @@ footer {
 <header>
   <div class="header-inner">
     <div class="header-brand">
-      <div class="header-title">TREINO <em>APP</em> v163</div>
+      <div class="header-title">TREINO <em>APP</em> v165</div>
       <div class="header-sync">Última análise: <span id="last-sync-time" class="sync-time">—</span></div>
     </div>
 
@@ -1487,12 +1487,34 @@ footer {
               <th style="text-align:right">CrossFit</th>
               <th style="text-align:right">Corrida</th>
               <th style="text-align:right">Total</th>
+              <th id="horas-th-detalhes" style="text-align:right"></th>
             </tr>
           </thead>
           <tbody id="horas-tbody">
-            <tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--muted)">A carregar...</td></tr>
+            <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--muted)">A carregar...</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="section-label">Calendário</div>
+    <div class="feat-section" id="cal-section">
+      <div class="chart-header">
+        <div class="feat-section-title" style="margin:0">Atividades por mês</div>
+        <div style="display:flex;gap:4px;align-items:center">
+          <button class="btn-refresh" id="cal-prev" onclick="calMudarMes(-1)" style="padding:5px 10px">◂</button>
+          <span id="cal-label" style="font-size:13px;font-weight:600;color:var(--ink);min-width:110px;text-align:center;display:inline-block">—</span>
+          <button class="btn-refresh" id="cal-next" onclick="calMudarMes(1)" style="padding:5px 10px">▸</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;font-size:11px;color:var(--muted);text-align:center;margin:10px 0 6px">
+        <span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span>
+      </div>
+      <div id="cal-grid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px"></div>
+      <div style="display:flex;gap:16px;margin-top:14px;font-size:11px;color:var(--muted);flex-wrap:wrap">
+        <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:5px"></span>CrossFit</span>
+        <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:5px"></span>Corrida</span>
+        <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);margin-right:5px"></span>BTT</span>
       </div>
     </div>
 
@@ -1932,12 +1954,12 @@ footer {
 </main>
 
 <footer>
-  <p>🚴 Treino App v163 — Dashboard Inteligente</p>
+  <p>🚴 Treino App v165 — Dashboard Inteligente</p>
   <p style="margin-top:4px;">Frederico Martins • XCO MTB Racing</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v163"></script>
+<script src="app.js?v165"></script>
 </body>
 </html>
