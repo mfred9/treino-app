@@ -1094,7 +1094,7 @@ function renderPesoChart() {
 function renderFeatures() {
   renderHorasTreino();
   horasAutoCrossfit();
-  renderCalendario();
+  renderCalendarioMes();
   renderMetrics();
   renderWeeklyTable();
   renderVolumeChart();
@@ -5163,31 +5163,27 @@ function renderHorasTreino() {
   }
 }
 
-// ── CALENDÁRIO — atividades por dia (CrossFit / Corrida / BTT) ──
-let calAno = null, calMes = null; // inicializados no primeiro render, com o mês atual
+// ── CALENDÁRIO — atividades por dia (CrossFit / Corrida / BTT), 2 meses lado a lado ──
+// IDs prefixados com "calmes-" propositadamente, para nunca colidir com o
+// id="cal-grid" / id="cal-title" já usados pela secção "Semana de Treino" (calNav/renderCalendar).
+let calMesAno = null, calMesMes = null; // mês base (coluna da esquerda); inicializado no 1º render
 
-function calMudarMes(delta) {
-  if (calAno === null) return;
-  calMes += delta;
-  if (calMes < 0) { calMes = 11; calAno--; }
-  else if (calMes > 11) { calMes = 0; calAno++; }
-  renderCalendario();
+function calMesMudar(delta) {
+  if (calMesAno === null) return;
+  calMesMes += delta;
+  if (calMesMes < 0) { calMesMes = 11; calMesAno--; }
+  else if (calMesMes > 11) { calMesMes = 0; calMesAno++; }
+  renderCalendarioMes();
 }
 
-function renderCalendario() {
-  const grid  = document.getElementById('cal-grid');
-  const label = document.getElementById('cal-label');
+function calMesRenderUm(ano, mes, idxGrid) {
+  const grid  = document.getElementById(`calmes-grid-${idxGrid}`);
+  const label = document.getElementById(`calmes-label-${idxGrid}`);
   if (!grid || !label) return;
 
   const hojeYmd = cfTodayLisbon();
-  if (calAno === null) {
-    const hoje = horasDeYmd(hojeYmd);
-    calAno = hoje.getFullYear();
-    calMes = hoje.getMonth();
-  }
-
-  const primeiroDia = new Date(calAno, calMes, 1, 12);
-  const diasNoMes    = new Date(calAno, calMes + 1, 0).getDate();
+  const primeiroDia = new Date(ano, mes, 1, 12);
+  const diasNoMes    = new Date(ano, mes + 1, 0).getDate();
   const offset       = primeiroDia.getDay(); // 0 = domingo
 
   label.textContent = primeiroDia.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
@@ -5199,7 +5195,7 @@ function renderCalendario() {
     const ymd = (w.start_date_local || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd > hojeYmd) return;
     const d = horasDeYmd(ymd);
-    if (d.getFullYear() !== calAno || d.getMonth() !== calMes) return;
+    if (d.getFullYear() !== ano || d.getMonth() !== mes) return;
     const dia = d.getDate();
     const set = porDia.get(dia) || new Set();
     if (horasEhCiclismo(w.type)) set.add('btt');
@@ -5209,7 +5205,7 @@ function renderCalendario() {
   [...new Set(appState.crossfitDatas || [])].forEach(ymd => {
     if (ymd > hojeYmd) return;
     const d = horasDeYmd(ymd);
-    if (d.getFullYear() !== calAno || d.getMonth() !== calMes) return;
+    if (d.getFullYear() !== ano || d.getMonth() !== mes) return;
     const dia = d.getDate();
     const set = porDia.get(dia) || new Set();
     set.add('cf');
@@ -5219,17 +5215,30 @@ function renderCalendario() {
   const cores = { cf: 'var(--red)', corrida: 'var(--green)', btt: 'var(--blue)' };
   let html = '';
   for (let i = 0; i < offset; i++) {
-    html += `<div style="aspect-ratio:1;visibility:hidden"></div>`;
+    html += `<div style="height:30px;visibility:hidden"></div>`;
   }
   for (let dia = 1; dia <= diasNoMes; dia++) {
     const tipos = [...(porDia.get(dia) || [])];
-    const dots  = tipos.map(t => `<span style="width:6px;height:6px;border-radius:50%;background:${cores[t]}"></span>`).join('');
-    html += `<div style="aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:8px;background:var(--paper3)">
-        <span style="font-size:12px;color:var(--ink)">${dia}</span>
-        <div style="display:flex;gap:2px;height:6px">${dots}</div>
+    const dots  = tipos.map(t => `<span style="width:5px;height:5px;border-radius:50%;background:${cores[t]}"></span>`).join('');
+    html += `<div style="height:30px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:5px;background:var(--paper3)">
+        <span style="font-size:10px;color:var(--ink);line-height:1">${dia}</span>
+        <div style="display:flex;gap:2px;height:5px">${dots}</div>
       </div>`;
   }
   grid.innerHTML = html;
+}
+
+function renderCalendarioMes() {
+  if (calMesAno === null) {
+    const hoje = horasDeYmd(cfTodayLisbon());
+    calMesAno = hoje.getFullYear();
+    calMesMes = hoje.getMonth();
+  }
+  // Coluna esquerda = mês base; coluna direita = mês seguinte.
+  let ano2 = calMesAno, mes2 = calMesMes + 1;
+  if (mes2 > 11) { mes2 = 0; ano2++; }
+  calMesRenderUm(calMesAno, calMesMes, 0);
+  calMesRenderUm(ano2, mes2, 1);
 }
 
 // Atualização automática do CrossFit: ao abrir a tab Features, se os dados tiverem mais de 6h.
