@@ -358,12 +358,10 @@ export function normalizeWorkout(w) {
   if (Array.isArray(n.arrefecimento))      n.arrefecimento      = n.arrefecimento.map(_toNum);
 
   // ── Campos em falta: reconstruir a partir dos passos quando a IA os omite
-  // arrefecimento em falta — criar passo de recuperação padrão de 5min
   if (n.arrefecimento === undefined || n.arrefecimento === null) {
     n.arrefecimento = [{ zona: 'z1_recovery', duracao: 5 }];
   }
 
-  // duracao_total em falta — calcular a partir da soma de todos os passos
   if (typeof n.duracao_total !== 'number' || isNaN(n.duracao_total)) {
     const somaAqua = Array.isArray(n.aquecimento)
       ? n.aquecimento.reduce((s, p) => s + (Number(p.duracao) || 0), 0)

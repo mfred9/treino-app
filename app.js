@@ -5100,7 +5100,6 @@ function horasToggleDetalhe(chave) {
     return;
   }
 
-  // Fechar qualquer outro detalhe aberto antes de abrir este.
   document.querySelectorAll('.horas-detalhe-row').forEach(r => r.remove());
   document.querySelectorAll('.horas-btn-detalhe').forEach(b => b.textContent = '▸ Ver');
 
@@ -5189,7 +5188,6 @@ function calMesRenderUm(ano, mes, idxGrid) {
   label.textContent = primeiroDia.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
     .replace(/^\p{L}/u, c => c.toUpperCase());
 
-  // Mapear que tipos de atividade existem em cada dia deste mês.
   const porDia = new Map();
   (appState.workouts || []).forEach(w => {
     const ymd = (w.start_date_local || '').slice(0, 10);
@@ -5234,7 +5232,6 @@ function renderCalendarioMes() {
     calMesAno = hoje.getFullYear();
     calMesMes = hoje.getMonth();
   }
-  // Coluna esquerda = mês base; coluna direita = mês seguinte.
   let ano2 = calMesAno, mes2 = calMesMes + 1;
   if (mes2 > 11) { mes2 = 0; ano2++; }
   calMesRenderUm(calMesAno, calMesMes, 0);
