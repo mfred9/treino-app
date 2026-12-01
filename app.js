@@ -4946,7 +4946,7 @@ async function verificarPercursoIgualLinha(activityId, btn) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// ── REGIBOX — funções de apoio (usadas no quadro de horas) ──
+// ── XTRAINING — funções de apoio (usadas no quadro de horas) ──
 // ═══════════════════════════════════════════════════════════
 function cfEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -4957,7 +4957,7 @@ function cfTodayLisbon() {
 }
 
 async function cfCall(payload) {
-  const res  = await fetch(`${API_BASE}/regibox`, {
+  const res  = await fetch(`${API_BASE}/xtraining`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ secret: CONFIG.uploadSecret, ...payload })
@@ -4971,7 +4971,7 @@ async function cfCall(payload) {
 // ── HORAS DE TREINO por semana / mês ────────────────────────
 // Ciclismo + Corrida: atividades do Intervals.icu (appState.workouts, tempo em movimento).
 // Outros tipos (caminhada, musculação, etc.) não contam.
-// CrossFit: aulas MARCADAS da Regibox (calendário), 1h cada, até hoje inclusive;
+// CrossFit: aulas MARCADAS do XTraining (calendário), 1h cada, até hoje inclusive;
 // atualiza sozinho ao abrir a tab Features se os dados tiverem mais de 6h.
 // Semanas de domingo a sábado (como a tabela de Volume Semanal).
 // ═══════════════════════════════════════════════════════════
@@ -5153,11 +5153,11 @@ function renderHorasTreino() {
     const datas = appState.crossfitDatas;
     const regra = ' Só contam Ciclismo, CrossFit e Corrida; outras atividades não entram.';
     if (!datas) {
-      nota.textContent = 'CrossFit ainda não carregado: clica em "Atualizar CrossFit" para somar as aulas da Regibox (1h cada).' + regra;
+      nota.textContent = 'CrossFit ainda não carregado: clica em "Atualizar CrossFit" para somar as aulas do XTraining (1h cada).' + regra;
     } else {
       const desde = appState.crossfitInicio ? horasDeYmd(appState.crossfitInicio).toLocaleDateString('pt-PT') : '—';
       const quando = appState.crossfitAtualizadoEm ? new Date(appState.crossfitAtualizadoEm).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      nota.textContent = `CrossFit: aulas marcadas na Regibox desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.` + regra;
+      nota.textContent = `CrossFit: aulas marcadas no XTraining desde ${desde} (1h cada)${quando ? ' · atualizado ' + quando : ''}. Antes dessa data não há registo.` + regra;
     }
   }
 }
@@ -5239,7 +5239,7 @@ function renderCalendarioMes() {
 }
 
 // Atualização automática do CrossFit: ao abrir a tab Features, se os dados tiverem mais de 6h.
-// Depois de uma falha só volta a tentar passados 10 min (para não insistir na Regibox a cada mudança de tab).
+// Depois de uma falha só volta a tentar passados 10 min (para não insistir no XTraining a cada mudança de tab).
 const HORAS_CF_MAX_IDADE_MS = 6 * 60 * 60 * 1000;
 const HORAS_CF_REPETIR_MS   = 10 * 60 * 1000;
 let horasCfEmCurso = false;
@@ -5259,7 +5259,7 @@ async function horasCarregarCrossfit(auto = false) {
   if (!btn || horasCfEmCurso) return;
   horasCfEmCurso = true; horasCfUltimaTentativa = Date.now();
   btn.disabled = true; btn.textContent = '⏳ A carregar...';
-  if (auto && nota) nota.textContent = 'A atualizar o CrossFit (Regibox)...';
+  if (auto && nota) nota.textContent = 'A atualizar o CrossFit (XTraining)...';
   try {
     const data = await cfCall({ action: 'aulas' });
     appState.crossfitDatas = (data.aulas || []).map(a => a.data);
