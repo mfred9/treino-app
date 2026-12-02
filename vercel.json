@@ -4,7 +4,7 @@
     "api/receitas.js": {
       "maxDuration": 60
     },
-    "api/regibox.js": {
+    "api/xtraining.js": {
       "maxDuration": 30
     }
   },
