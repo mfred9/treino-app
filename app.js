@@ -441,7 +441,7 @@ function updateHistoryUI() {
   const tbody = document.getElementById('history-tbody');
   const list  = appState.workouts || [];
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:2rem;color:var(--text-3)">Sem treinos recentes</td></tr>';
     return;
   }
   const corrections = appState.hrCorrections || {};
@@ -466,6 +466,7 @@ function updateHistoryUI() {
       <td>${w.name || 'Treino'}</td>
       <td>${(w.moving_time || w.elapsed_time) ? formatDuration(w.moving_time || w.elapsed_time) : '—'}</td>
       <td>${(w.distance && w.distance > 0) ? (w.distance/1000).toFixed(1) + 'km' : '—'}</td>
+      <td>${(w.total_elevation_gain && w.total_elevation_gain > 0) ? Math.round(w.total_elevation_gain) + 'm' : '—'}</td>
       <td>${(w.icu_weighted_avg_watts && w.icu_weighted_avg_watts > 0) ? Math.round(w.icu_weighted_avg_watts) + 'W' : '—'}</td>
       <td>${(w.icu_training_load && w.icu_training_load > 0) ? Math.round(w.icu_training_load) : '—'}</td>
       <td>${hrEditCell(w.id, 'avgHr', avgHr, !!corr.avgHr)}</td>
@@ -4971,7 +4972,7 @@ async function cfCall(payload) {
 // ── HORAS DE TREINO por semana / mês ────────────────────────
 // Ciclismo + Corrida: atividades do Intervals.icu (appState.workouts, tempo em movimento).
 // Outros tipos (caminhada, musculação, etc.) não contam.
-// CrossFit: aulas MARCADAS do XTraining (calendário), 1h cada, até hoje inclusive;
+// CrossFit: aulas MARCADAS no XTraining, 1h cada, até hoje inclusive;
 // atualiza sozinho ao abrir a tab Features se os dados tiverem mais de 6h.
 // Semanas de domingo a sábado (como a tabela de Volume Semanal).
 // ═══════════════════════════════════════════════════════════
@@ -5052,8 +5053,6 @@ function horasCalcular(workouts, crossfitDatas, modo, hojeYmd) {
   return { periodos, totais };
 }
 
-// Devolve os 7 dias (domingo a sábado) de uma semana, cada um com o total de
-// segundos de Ciclismo + Corrida + CrossFit nesse dia específico.
 function horasDetalheSemana(workouts, crossfitDatas, chaveSemana, hojeYmd) {
   const dias = [];
   const ini = horasDeYmd(chaveSemana);
@@ -5087,7 +5086,6 @@ function horasDetalheSemana(workouts, crossfitDatas, chaveSemana, hojeYmd) {
   return dias;
 }
 
-// Abre/fecha o detalhe dia-a-dia de uma semana (só usado em modo "semana").
 function horasToggleDetalhe(chave) {
   const row = document.querySelector(`tr[data-chave="${CSS.escape(chave)}"]`);
   if (!row) return;
@@ -5163,9 +5161,7 @@ function renderHorasTreino() {
 }
 
 // ── CALENDÁRIO — atividades por dia (CrossFit / Corrida / BTT), 2 meses lado a lado ──
-// IDs prefixados com "calmes-" propositadamente, para nunca colidir com o
-// id="cal-grid" / id="cal-title" já usados pela secção "Semana de Treino" (calNav/renderCalendar).
-let calMesAno = null, calMesMes = null; // mês base (coluna da esquerda); inicializado no 1º render
+let calMesAno = null, calMesMes = null;
 
 function calMesMudar(delta) {
   if (calMesAno === null) return;
@@ -5183,7 +5179,7 @@ function calMesRenderUm(ano, mes, idxGrid) {
   const hojeYmd = cfTodayLisbon();
   const primeiroDia = new Date(ano, mes, 1, 12);
   const diasNoMes    = new Date(ano, mes + 1, 0).getDate();
-  const offset       = primeiroDia.getDay(); // 0 = domingo
+  const offset       = primeiroDia.getDay();
 
   label.textContent = primeiroDia.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
     .replace(/^\p{L}/u, c => c.toUpperCase());
