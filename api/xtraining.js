@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// api/xtraining.js — Leitura do XTraining (CrossFit): aulas marcadas/feitas
+// api/xtraining.js — Leitura do XTraining (CrossFit): aulas marcadas
 // SÓ LEITURA: não marca, não cancela e não grava resultados.
 //
 // A box mudou da Regibox para o XTraining (app.xtraining.pt) em nov/2026.
@@ -12,7 +12,7 @@
 //   UPSTASH_REDIS_REST_URL / _TOKEN     → guarda o token de sessão (opcional, mais rápido)
 //
 // Pedidos (POST, JSON):
-//   { secret, action: 'aulas' } → datas das aulas realmente feitas (presenca=true), para o quadro de horas
+//   { secret, action: 'aulas' } → datas das aulas MARCADAS (estado='marcada'), para o quadro de horas
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const config = { api: { bodyParser: true } };
@@ -138,7 +138,6 @@ export default async function handler(req, res) {
   try {
     if (action === 'aulas') {
       const state = { token: await getToken(), fresh: false };
-      // 400 dias para trás cobre com folga as 26 semanas / 6 meses do quadro de horas.
       const inicio = lisbonDate(-400);
       const fim = lisbonDate(0);
       const aulasDatas = await aulasMarcadas(state, inicio, fim);

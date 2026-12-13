@@ -364,12 +364,8 @@ async function gerarTipoUnico(tipo, athleteData, recentWorkouts, duration, aiCon
   const ftp = athleteData.ftp;
   const { texto: prompt, alvo } = buildPromptTreinos([tipo], athleteData, recentWorkouts, duration, wellnessData, focoCadencia, raceDate, workoutHistory);
 
-  // Folga de 20% — a quantização em minutos inteiros afasta o TSS do alvo
-  // mais do que 8%, especialmente em tipos complexos (Over-Under, VO2 Max, Anaerobic).
   const folga = (alvo.tssMax - alvo.tssMin) * 0.20 + alvo.tssMax * 0.20;
 
-  // Lista de providers a tentar em sequência. Reservas só entram se tiverem
-  // key configurada no ambiente (process.env.CEREBRAS_API_KEY).
   const reservas = [
     { provider: 'cerebras', model: 'gpt-oss-120b', apiKey: process.env.CEREBRAS_API_KEY },
   ].filter(r => r.apiKey);
